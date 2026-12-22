@@ -1,13 +1,12 @@
 import Foundation
-import IslandCore
 import Observation
 
-/// Adds and removes the agents' hooks, and says whether the ones in place still
-/// point at this copy of the app.
+/// Adds and removes the agents' hooks, and says whether the ones in place still point
+/// at this copy of the app.
 ///
-/// The menu and the window both go through here, so a failure is kept and shown
-/// rather than swallowed. The state is read from disk only on `refresh()` and after
-/// a change: the menu re-renders on every model change and must never do I/O.
+/// The menu and the window both go through here, so a failure is kept and shown rather
+/// than swallowed. The state is read from disk only on `refresh()` and after a change:
+/// the menu re-renders on every model change and must never do I/O.
 @MainActor
 @Observable
 final class HookManager {
@@ -22,38 +21,25 @@ final class HookManager {
     private var states: [AgentKind: State] = [:]
     private(set) var errors: [AgentKind: String] = [:]
 
-    init() {
-        refresh()
-    }
+    init() { refresh() }
 
-    func state(for kind: AgentKind) -> State {
-        states[kind] ?? .notInstalled
-    }
+    /// The helper inside this bundle, or beside the executable straight out of
+    /// `swift build`.
+    static let helperPath = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("agent-island-hook").path ?? ""
 
-    static func settingsPath(for kind: AgentKind) -> String {
-        switch kind {
-        case .claude: IslandPaths.claudeSettings
-        case .codex: IslandPaths.codexHooks
-        }
-    }
+    static func settingsPath(for kind: AgentKind) -> String { kind == .claude ? IslandPaths.claudeSettings : IslandPaths.codexHooks }
+
+    func state(for kind: AgentKind) -> State { states[kind] ?? .notInstalled }
 
     /// Adds the hooks, or repoints ones left behind by a moved app.
     @discardableResult
     func install(_ kind: AgentKind) -> Bool {
-        perform(kind) {
-            try HookInstaller.install(
-                settingsPath: Self.settingsPath(for: kind),
-                binaryPath: IslandSettings.hookBinaryPath,
-                agent: kind
-            )
-        }
+        perform(kind) { try HookInstaller.install(settingsPath: Self.settingsPath(for: kind), binaryPath: Self.helperPath, agent: kind) }
     }
 
     @discardableResult
     func uninstall(_ kind: AgentKind) -> Bool {
-        perform(kind) {
-            try HookInstaller.uninstall(settingsPath: Self.settingsPath(for: kind))
-        }
+        perform(kind) { try HookInstaller.uninstall(settingsPath: Self.settingsPath(for: kind)) }
     }
 
     /// Adds any events a newer version of the app listens for to hooks this copy
@@ -71,13 +57,7 @@ final class HookManager {
     func refresh() {
         for kind in AgentKind.allCases {
             let commands = HookInstaller.installedCommands(settingsPath: Self.settingsPath(for: kind))
-            let state: State = if commands.isEmpty {
-                .notInstalled
-            } else if commands == [IslandSettings.hookBinaryPath] {
-                .installed
-            } else {
-                .elsewhere(commands.sorted())
-            }
+            let state: State = commands.isEmpty ? .notInstalled : commands == [Self.helperPath] ? .installed : .elsewhere(commands.sorted())
             if states[kind] != state { states[kind] = state }
         }
     }

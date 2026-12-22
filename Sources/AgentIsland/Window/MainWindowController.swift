@@ -4,21 +4,11 @@ import SwiftUI
 
 /// The pages of the main window.
 enum MainSection: String, CaseIterable, Identifiable {
-    case agents
-    case island
-    case hooks
+    case agents, island, hooks
 
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .agents: "Agents"
-        case .island: "Island"
-        case .hooks: "Hooks"
-        }
-    }
-
-    var systemImage: String {
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+    var symbol: String {
         switch self {
         case .agents: "circle.grid.2x1.left.filled"
         case .island: "slider.horizontal.3"

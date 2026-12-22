@@ -1,0 +1,118 @@
+import Foundation
+
+/// Watches Claude Code's own files: the registry of live sessions, and the
+/// transcripts of the ones that are up to something.
+///
+/// `~/.claude/sessions` is what finds sessions in the first place. It carries the chat
+/// title, the working directory, and busy or idle. The effort comes from the process
+/// arguments of the same pid, and then from each turn in the transcript.
+final class ClaudeWatcher: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "island.claude", qos: .utility)
+    private let emit: @Sendable ([AgentEvent]) -> Void
+    private var folder: DirectoryWatcher?
+    private var timer: DispatchSourceTimer?
+    private var follower: FileFollower!
+
+    /// The last good reading of each registry file, since one can be caught half-written.
+    private var files: [String: ClaudeRegistryEntry] = [:]
+    /// Each live process, with a source that fires when it exits.
+    private var processes: [Int32: (effort: EffortTier?, exit: DispatchSourceProcess)] = [:]
+    private var reported: [ClaudeRegistryEntry] = []
+    /// Each followed session's transcript, and the other way around.
+    private var transcripts: [String: String] = [:]
+    private var sessions: [String: String] = [:]
+
+    init(emit: @escaping @Sendable ([AgentEvent]) -> Void) {
+        self.emit = emit
+        follower = FileFollower(queue: queue) { [weak self] path, lines in
+            guard let session = self?.sessions[path] else { return }
+            emit(lines.flatMap { line in
+                let (signals, at) = ClaudeTranscript.read(line)
+                return signals.map { AgentEvent.claudeTranscript(sessionID: session, signal: $0, at: at) }
+            })
+        }
+        queue.async { [weak self] in
+            guard let self else { return }
+            folder = DirectoryWatcher(IslandPaths.claudeSessions, queue: queue) { [weak self] in self?.scan() }
+            timer = queue.occasionally { [weak self] in self?.scan() }
+            scan()
+        }
+    }
+
+    deinit {
+        timer?.cancel()
+        processes.values.forEach { $0.exit.cancel() }
+    }
+
+    /// Reads every registry file and reports the current picture, if it changed.
+    private func scan() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: IslandPaths.claudeSessions)) ?? []
+        var current: [String: ClaudeRegistryEntry] = [:]
+        // The `<pid>.<hash>.key` files next to them hold peer tokens.
+        for name in names where name.hasSuffix(".json") {
+            let data = FileManager.default.contents(atPath: IslandPaths.claudeSessions + "/" + name)
+            guard var entry = data.flatMap(ClaudeRegistryEntry.decode) ?? files[name] else { continue }
+            entry.isAlive = ProcessArgs.isAlive(pid: entry.pid)
+            if entry.isAlive { entry.effort = process(entry.pid).effort }
+            current[name] = entry
+        }
+        files = current
+
+        let entries = current.values.sorted { $0.pid < $1.pid }
+        let alive = Set(entries.filter(\.isAlive).map(\.pid))
+        for pid in processes.keys where !alive.contains(pid) { processes.removeValue(forKey: pid)?.exit.cancel() }
+        if entries != reported {
+            reported = entries
+            emit([.claudeRegistry(entries)])
+        }
+
+        // An idle session has nothing to say. Once busy, it stays followed.
+        for entry in entries where entry.isAlive && entry.status != "idle" && transcripts[entry.sessionID] == nil {
+            if let path = Self.transcript(of: entry.sessionID) { follow(entry.sessionID, at: path) }
+        }
+    }
+
+    /// What a process was launched with. Its arguments never change, so they are read once.
+    private func process(_ pid: Int32) -> (effort: EffortTier?, exit: DispatchSourceProcess) {
+        if let known = processes[pid] { return known }
+        let exit = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: queue)
+        exit.setEventHandler { [weak self] in self?.scan() }
+        exit.activate()
+        let process = (ProcessArgs.arguments(pid: pid).flatMap(ProcessArgs.claudeEffort), exit)
+        processes[pid] = process
+        return process
+    }
+
+    /// Follows a transcript a hook named, which can also be one that has moved.
+    func hookNamed(_ path: String, session: String) {
+        queue.async { [weak self] in self?.follow(session, at: path) }
+    }
+
+    /// Stops following a session that has gone.
+    func ended(session: String) {
+        queue.async { [weak self] in self?.forget(session) }
+    }
+
+    private func follow(_ session: String, at path: String) {
+        let old = transcripts[session]
+        guard old != path, FileManager.default.fileExists(atPath: path) else { return }
+        forget(session)
+        (transcripts[session], sessions[path]) = (path, session)
+        // A transcript that moved has been read already, up to where it is now.
+        follower.follow(path, fromStart: old == nil)
+    }
+
+    private func forget(_ session: String) {
+        guard let path = transcripts.removeValue(forKey: session) else { return }
+        sessions[path] = nil
+        follower.unfollow(path)
+    }
+
+    /// Transcripts live in `~/.claude/projects/<mangled cwd>/<session id>.jsonl`.
+    private static func transcript(of session: String) -> String? {
+        let projects = (try? FileManager.default.contentsOfDirectory(atPath: IslandPaths.claudeProjects)) ?? []
+        return projects.lazy
+            .map { "\(IslandPaths.claudeProjects)/\($0)/\(session).jsonl" }
+            .first { FileManager.default.fileExists(atPath: $0) }
+    }
+}

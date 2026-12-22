@@ -1,123 +1,76 @@
 import AppKit
-import IslandCore
-import SwiftUI
 
 /// Where the notch is, and where the circles sit beside it.
 ///
 /// The overlay window is only as wide as the island needs, and everything here is in
-/// panel coordinates: origin at the window's top-left, y growing downward, which is
-/// what SwiftUI wants.
+/// panel coordinates: origin at the window's top left, y growing downward.
 struct NotchGeometry: Equatable {
-    /// Tall enough for the menu bar strip plus the card, dropped down.
-    static let panelHeight: CGFloat = 500
-    /// Everyday height: just the strip the circles live in. Compositing a small
-    /// window every frame costs far less than a tall, mostly empty one.
-    var compactHeight: CGFloat { notchRect.height + 22 }
-    /// Used on screens with no notch.
-    static let syntheticNotchWidth: CGFloat = 190
     /// How many circles fit on one side before they cover too many menu items.
     static let maximumPerSide = 4
+    /// Wide enough that a settled circle reads as separate from the notch, given how
+    /// far the liquid blurs.
+    private static let gap: CGFloat = 12
+    private static let spacing: CGFloat = 8
 
-    /// The screen the island lives on.
-    var screenFrame: CGRect
-    /// The window's frame, in AppKit screen coordinates.
+    /// The window at its tallest, with a card dropped down, in screen coordinates.
     var panelFrame: CGRect
-    /// The notch, in panel coordinates.
     var notchRect: CGRect
+    /// False on a screen without a notch, where one is drawn.
     var hasRealNotch: Bool
 
-    var circleDiameter: CGFloat { max(20, min(34, notchRect.height - 4)) }
-    /// Wide enough that a settled circle reads as separate from the notch, given the
-    /// blur radius the liquid layer uses.
-    var gapFromNotch: CGFloat { 12 }
-    var circleSpacing: CGFloat { 8 }
-
-    /// How far out from the notch the furthest circle can sit.
-    var sideExtent: CGFloat { Self.sideExtent(circleDiameter: circleDiameter) }
-
-    private static func sideExtent(circleDiameter: CGFloat) -> CGFloat {
-        12 + CGFloat(maximumPerSide) * (circleDiameter + 8) + 16
-    }
-
-    static func current(screen: NSScreen? = nil) -> NotchGeometry {
-        let target = screen ?? notchScreen()
-        let frame = target.frame
-
-        var notchWidth = syntheticNotchWidth
-        var notchHeight = max(NSStatusBar.system.thickness, 24)
-        var notchMinX = (frame.width - syntheticNotchWidth) / 2
-        var real = false
-
-        if let topLeft = target.auxiliaryTopLeftArea,
-           let topRight = target.auxiliaryTopRightArea,
-           target.safeAreaInsets.top > 0 {
-            notchWidth = frame.width - topLeft.width - topRight.width
-            notchHeight = target.safeAreaInsets.top
-            notchMinX = topLeft.width
-            real = true
-        }
-
+    /// - Parameters:
+    ///   - notch: The notch from its left edge, measured on the screen.
+    init(screen: CGRect, notch: CGRect, hasRealNotch: Bool) {
         // The window hugs the island: the notch plus room for the circles on each side.
-        let diameter = max(20, min(34, notchHeight - 4))
-        let extent = sideExtent(circleDiameter: diameter)
-        let width = min(frame.width, notchWidth + extent * 2)
-        let originX = min(max(0, notchMinX - extent), max(0, frame.width - width))
-
-        return NotchGeometry(
-            screenFrame: frame,
-            panelFrame: CGRect(
-                x: frame.minX + originX,
-                y: frame.maxY - panelHeight,
-                width: width,
-                height: panelHeight
-            ),
-            notchRect: CGRect(x: notchMinX - originX, y: 0, width: notchWidth, height: notchHeight),
-            hasRealNotch: real
-        )
+        let extent = Self.gap + CGFloat(Self.maximumPerSide) * (Self.circleDiameter(notch.height) + Self.spacing) + 16
+        let width = min(screen.width, notch.width + extent * 2)
+        let x = min(max(0, notch.minX - extent), screen.width - width)
+        panelFrame = CGRect(x: screen.minX + x, y: screen.maxY - 500, width: width, height: 500)
+        notchRect = notch.offsetBy(dx: -x, dy: 0)
+        self.hasRealNotch = hasRealNotch
     }
 
-    /// Prefers a screen that actually has a notch, then the main screen.
-    static func notchScreen() -> NSScreen {
-        NSScreen.screens.first { $0.safeAreaInsets.top > 0 && $0.auxiliaryTopLeftArea != nil }
-            ?? NSScreen.main
-            ?? NSScreen.screens.first!
+    /// Measures the screen with a notch, or else the main one, where a notch of
+    /// ordinary size is made up.
+    @MainActor
+    static func current() -> NotchGeometry {
+        let notched = NSScreen.screens.first { $0.safeAreaInsets.top > 0 && $0.auxiliaryTopLeftArea != nil }
+        guard let screen = notched ?? NSScreen.main ?? NSScreen.screens.first else {
+            return NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 661, y: 0, width: 190, height: 32), hasRealNotch: false)
+        }
+        if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, notched != nil {
+            let notch = CGRect(x: left.width, y: 0, width: screen.frame.width - left.width - right.width, height: screen.safeAreaInsets.top)
+            return NotchGeometry(screen: screen.frame, notch: notch, hasRealNotch: true)
+        }
+        let notch = CGRect(x: (screen.frame.width - 190) / 2, y: 0, width: 190, height: max(NSStatusBar.system.thickness, 24))
+        return NotchGeometry(screen: screen.frame, notch: notch, hasRealNotch: false)
     }
 
-    /// The strip the liquid draws in. Keeping it small matters: the layer is blurred
-    /// and thresholded every frame, and the window damage follows it.
-    func bandRect(cardBottom: CGFloat? = nil) -> CGRect {
-        CGRect(
-            x: 0,
-            y: 0,
-            width: panelFrame.width,
-            height: max(notchRect.height + 16, (cardBottom ?? 0) + 8)
-        )
-    }
+    private static func circleDiameter(_ notchHeight: CGFloat) -> CGFloat { max(20, min(34, notchHeight - 4)) }
+    var circleDiameter: CGFloat { Self.circleDiameter(notchRect.height) }
+
+    /// Everyday height: just the strip the circles live in.
+    var compactHeight: CGFloat { notchRect.height + 22 }
 
     /// The centre of the circle `rank` places out from the notch on one side.
     func slotCenter(side: IslandSide, rank: Int) -> CGPoint {
-        let offset = gapFromNotch + circleDiameter / 2 + CGFloat(rank) * (circleDiameter + circleSpacing)
-        let x = side == .right ? notchRect.maxX + offset : notchRect.minX - offset
-        return CGPoint(x: x, y: notchRect.midY)
+        let offset = Self.gap + circleDiameter / 2 + CGFloat(rank) * (circleDiameter + Self.spacing)
+        return CGPoint(x: side == .right ? notchRect.maxX + offset : notchRect.minX - offset, y: notchRect.midY)
     }
 
     /// Where a circle hides: tucked just inside that side's notch wall.
     func slotOrigin(side: IslandSide) -> CGPoint {
-        let x = side == .right
-            ? notchRect.maxX - circleDiameter * 0.35
-            : notchRect.minX + circleDiameter * 0.35
-        return CGPoint(x: x, y: notchRect.midY)
+        let inside = circleDiameter * 0.35
+        return CGPoint(x: side == .right ? notchRect.maxX - inside : notchRect.minX + inside, y: notchRect.midY)
     }
 
     /// Which side of the notch a point is on.
-    func side(for x: CGFloat) -> IslandSide {
-        x < notchRect.midX ? .left : .right
-    }
+    func side(for x: CGFloat) -> IslandSide { x < notchRect.midX ? .left : .right }
 
     /// How many places out from the notch a point is on its side, as a fraction:
     /// 0 is the first place, 1 the second, negative is inside the notch.
     func fractionalRank(for x: CGFloat, side: IslandSide) -> CGFloat {
         let distance = side == .right ? x - notchRect.maxX : notchRect.minX - x
-        return (distance - gapFromNotch - circleDiameter / 2) / (circleDiameter + circleSpacing)
+        return (distance - Self.gap - circleDiameter / 2) / (circleDiameter + Self.spacing)
     }
 }

@@ -1,16 +1,17 @@
 #!/bin/bash
 # Walks a fake Claude session and a fake Codex thread through every status, and the
-# Claude one through /compact and a /review, through the real hook helper, so the
-# socket, the decoding, and the reducer run together.
+# Claude one through /compact, a /review, an MCP server's question, a subagent, work
+# left in the background, and an interrupt. It all goes through the real hook helper,
+# so the socket, the decoding, and the reducer run together.
 #
 #   scripts/simulate.sh [seconds per step]      (default 3)
 #   scripts/simulate.sh ask                     a question, then a plan, left
 #                                                waiting for you to answer on the card
 #
 # Start the app first:  ./scripts/bundle.sh && open build/AgentIsland.app
-# Or check it headlessly:
-#   build/AgentIsland.app/Contents/MacOS/AgentIsland --probe 45 &
-#   sleep 2 && scripts/simulate.sh 2
+# Or check it headlessly, with a debug build:
+#   swift build && .build/debug/AgentIsland --probe 75 &
+#   sleep 2 && AGENT_ISLAND_HOOK=.build/debug/agent-island-hook scripts/simulate.sh 2
 #
 # AGENT_ISLAND_HOOK=/path   use a different agent-island-hook binary
 # AGENT_ISLAND_SOCKET=/path talk to a different socket (the helper reads this too)
@@ -76,9 +77,13 @@ claude_walk() {
     claude PreToolUse '"tool_name":"ExitPlanMode","tool_input":{"plan":"1. Pin the clock\n2. Retry once"}'
     pause
 
+    say claude working "PostToolUse, approved"
+    claude PostToolUse '"tool_name":"ExitPlanMode","tool_input":{"plan":"1. Pin the clock\n2. Retry once"}'
+    pause 0.6
+
     say claude error "PostToolUseFailure: a red flash, then working"
     claude PostToolUseFailure '"tool_name":"Edit","tool_input":{"file_path":"src/clock.ts"},"error":"old_string not found","is_interrupt":false'
-    # The flash lasts 2.5s and the app checks every 0.5s; leave room to see it end.
+    # The flash lasts 2.5s; leave room to see it end.
     sleep 3.2
     pause
 
@@ -118,6 +123,38 @@ claude_walk() {
     say claude complete "Stop: /review is done"
     claude Stop '"stop_hook_active":false'
     pause 1.5
+
+    say claude question "Elicitation: an MCP server asks something"
+    claude UserPromptSubmit '"prompt":"Open an issue"'
+    claude Elicitation '"mcp_server_name":"github","message":"Which repository?"'
+    pause
+
+    say claude working "ElicitationResult"
+    claude ElicitationResult '"mcp_server_name":"github","action":"accept"'
+    pause 0.6
+
+    say claude question "PermissionRequest from a subagent; the main agent carries on"
+    claude PermissionRequest '"agent_id":"sub-1","tool_name":"Bash","tool_input":{"command":"rm -r tmp"}'
+    claude PostToolUse '"tool_name":"Read","tool_input":{"file_path":"README.md"}'
+    pause
+
+    say claude working "PostToolUse from the subagent"
+    claude PostToolUse '"agent_id":"sub-1","tool_name":"Bash","tool_input":{"command":"rm -r tmp"}'
+    pause 0.6
+
+    say claude working "Stop with a background agent still running"
+    claude Stop '"background_tasks":[{"id":"b1","type":"subagent","status":"running"}]'
+    pause
+
+    say claude complete "Stop with only a dev server left running"
+    claude Stop '"background_tasks":[{"id":"b2","type":"shell","status":"running"}]'
+    pause
+
+    say claude idle "Interrupt"
+    claude UserPromptSubmit '"prompt":"One more thing"'
+    pause 0.6
+    claude Interrupt
+    pause
 
     say claude gone "SessionEnd: the circle slides back in"
     claude SessionEnd '"reason":"prompt_input_exit"'

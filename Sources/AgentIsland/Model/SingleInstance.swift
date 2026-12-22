@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import IslandCore
 
 /// Keeps a single copy of the app running.
 ///
@@ -8,20 +7,10 @@ import IslandCore
 /// circle twice. The lock is held for the lifetime of the process and released by
 /// the kernel when it exits.
 enum SingleInstance {
-    private nonisolated(unsafe) static var lockDescriptor: Int32 = -1
-
     static func acquire() -> Bool {
         IslandPaths.ensureDirectory(IslandPaths.supportDirectory)
-        let path = (IslandPaths.supportDirectory as NSString).appendingPathComponent("instance.lock")
-
-        let descriptor = open(path, O_CREAT | O_RDWR, 0o600)
-        guard descriptor >= 0 else { return true } // Cannot lock: let the app run anyway.
-
-        if flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
-            close(descriptor)
-            return false
-        }
-        lockDescriptor = descriptor
-        return true
+        // Left open on purpose. A file that cannot be locked lets the app run anyway.
+        let lock = open(IslandPaths.supportDirectory + "/instance.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        return lock < 0 || flock(lock, LOCK_EX | LOCK_NB) == 0
     }
 }

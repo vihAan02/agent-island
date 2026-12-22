@@ -5,35 +5,35 @@ import SwiftUI
 /// Values are rounded to a quarter point so a settled island produces an identical
 /// input frame after frame, which lets SwiftUI skip the canvas entirely.
 struct LiquidShape: Equatable {
-    /// Top-left of the band the canvas draws into, in panel coordinates.
-    var origin: CGPoint
-    var size: CGSize
-    var notchRect: CGRect
-    var leftBulge: CGFloat
-    var rightBulge: CGFloat
-    var circles: [CGRect]
+    var size = CGSize.zero
+    /// The notch body, swelling sideways while a circle is pulling away from it.
+    var notch = CGRect.zero
+    var circles: [CGRect] = []
     var card: CGRect?
-    var cardCornerRadius: CGFloat
+    var cornerRadius: CGFloat = 0
+    /// More blur means a longer, stringier neck.
+    var blur: CGFloat = 0
 
-    init(geometry: NotchGeometry, layouts: [BubbleLayout], card: CGRect?, cardCornerRadius: CGFloat = 16) {
+    init() {}
+
+    init(geometry: NotchGeometry, circles: [CircleLayout], card: CardFrame?) {
         func round(_ value: CGFloat) -> CGFloat { (value * 4).rounded() / 4 }
         func round(_ rect: CGRect) -> CGRect {
             CGRect(x: round(rect.minX), y: round(rect.minY), width: round(rect.width), height: round(rect.height))
         }
+        // Only as tall as it needs to be: all of it is blurred every frame it moves.
+        size = CGSize(width: geometry.panelFrame.width, height: round(max(geometry.notchRect.height + 16, (card?.visible.maxY ?? 0) + 8)))
 
-        let band = geometry.bandRect(cardBottom: card?.maxY)
-        origin = band.origin
-        size = band.size
-
-        func shifted(_ rect: CGRect) -> CGRect {
-            round(rect.offsetBy(dx: -band.minX, dy: -band.minY))
-        }
-        notchRect = shifted(geometry.notchRect)
-        leftBulge = round(IslandLayout.bulge(layouts: layouts, rightSide: false))
-        rightBulge = round(IslandLayout.bulge(layouts: layouts, rightSide: true))
-        circles = layouts.filter { $0.progress > 0.01 }.map { shifted($0.rect) }
-        self.card = card.map(shifted)
-        self.cardCornerRadius = round(cardCornerRadius)
+        let left = IslandLayout.bulge(circles, side: .left), right = IslandLayout.bulge(circles, side: .right)
+        // It runs off the top so the blur cannot round the edge that meets the bezel.
+        notch = round(CGRect(x: geometry.notchRect.minX - left, y: -24, width: geometry.notchRect.width + left + right,
+                             height: geometry.notchRect.height + 24))
+        self.circles = circles.filter { $0.progress > 0.01 }.map { round($0.rect) }
+        self.card = card.map { round($0.visible) }
+        cornerRadius = round(card?.cornerRadius ?? 0)
+        // An open card hangs close under the row. Less blur keeps the two apart, so their
+        // edges stay straight.
+        blur = round(5.5 - 3.5 * smoothstep(card?.openness ?? 0, from: 0.55))
     }
 }
 
@@ -42,47 +42,20 @@ struct LiquidShape: Equatable {
 struct LiquidLayer: View, @MainActor Equatable {
     let shape: LiquidShape
 
-    /// Bigger blur means a longer, stringier neck.
-    private let blurRadius: CGFloat = 5.5
-    private let threshold: Double = 0.42
-
-    static func == (lhs: LiquidLayer, rhs: LiquidLayer) -> Bool {
-        lhs.shape == rhs.shape
-    }
-
     var body: some View {
-        Canvas(opaque: false, rendersAsynchronously: false) { context, _ in
-            context.addFilter(.alphaThreshold(min: threshold, color: .black))
-            context.addFilter(.blur(radius: blurRadius))
-
+        Canvas { context, _ in
+            context.addFilter(.alphaThreshold(min: 0.42, color: .black))
+            context.addFilter(.blur(radius: shape.blur))
             context.drawLayer { layer in
-                layer.fill(notchPath, with: .color(.black))
-
-                for circle in shape.circles {
-                    layer.fill(Path(ellipseIn: circle), with: .color(.black))
-                }
-
+                var path = Path(roundedRect: shape.notch, cornerRadius: 10, style: .continuous)
+                shape.circles.forEach { path.addEllipse(in: $0) }
+                layer.fill(path, with: .color(.black))
                 if let card = shape.card {
-                    layer.fill(
-                        Path(roundedRect: card, cornerRadius: shape.cardCornerRadius, style: .continuous),
-                        with: .color(.black)
-                    )
+                    layer.fill(Path(roundedRect: card, cornerRadius: shape.cornerRadius, style: .continuous), with: .color(.black))
                 }
             }
         }
+        .frame(width: shape.size.width, height: shape.size.height)
         .allowsHitTesting(false)
-    }
-
-    /// The notch body. It runs off the top of the view so the blur cannot round the
-    /// edge that meets the bezel, and swells sideways while a circle is emerging.
-    private var notchPath: Path {
-        let notch = shape.notchRect
-        let rect = CGRect(
-            x: notch.minX - shape.leftBulge,
-            y: -24,
-            width: notch.width + shape.leftBulge + shape.rightBulge,
-            height: notch.height + 24
-        )
-        return Path(roundedRect: rect, cornerRadius: 10, style: .continuous)
     }
 }
