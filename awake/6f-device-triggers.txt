@@ -1,0 +1,15 @@
+# What the app reads, beside macOS's own tools
+                         the app                    macOS
+  USB devices            0                          0   (ioreg)
+  Mounted drives         1                          1   (mount, without the ones macOS hides)
+  Sound comes out of     MacBook Pro Speakers       MacBook Pro Speakers   (system_profiler)
+  Bluetooth              cannot tell                not asked for: it needs the user's permission
+
+# A drive is connected (a disk image)
+  at first                           app: Not keeping this Mac awake       macOS: free to sleep
+  the drive is mounted               app: Awake because of Backup drive    macOS: held awake, after 9 s
+  the drive is ejected               app: Not keeping this Mac awake       macOS: free to sleep, after 21 s
+
+# Sound comes out of a chosen output
+  the one in use now                 app: Awake because of This output     macOS: held awake
+  the same one, turned around        app: Not keeping this Mac awake       macOS: free to sleep
