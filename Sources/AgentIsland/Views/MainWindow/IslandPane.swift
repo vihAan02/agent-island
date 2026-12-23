@@ -109,57 +109,41 @@ struct IslandPane: View {
 /// A grid of the pets the Codex app ships, plus any you hatched yourself.
 private struct PetPicker: View {
     @Binding var selection: String
-    private let pets = PetSpriteStore.shared.availablePetIDs()
+    private let store = PetStore.shared
 
     var body: some View {
-        if pets.isEmpty {
-            Text("Install ChatGPT.app to use the Codex pets. Until then Codex circles show a plain stand-in.")
-                .foregroundStyle(.secondary)
-        } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84, maximum: 120), spacing: 12)], spacing: 12) {
-                ForEach(pets, id: \.self) { pet in
-                    PetTile(pet: pet, isSelected: pet == selection) { selection = pet }
+        Group {
+            if store.ids.isEmpty {
+                Text("Install ChatGPT.app to use the Codex pets. Until then Codex circles show a plain stand-in.")
+                    .foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84, maximum: 120), spacing: 12)], spacing: 12) {
+                    ForEach(store.ids, id: \.self, content: tile)
                 }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
         }
+        .task { await store.loadIDs() }
     }
-}
 
-private struct PetTile: View {
-    let pet: String
-    let isSelected: Bool
-    let select: () -> Void
-
-    @State private var preview: CGImage?
-    @State private var loaded = false
-
-    var body: some View {
-        Button(action: select) {
+    private func tile(_ pet: String) -> some View {
+        let isSelected = pet == selection, name = PetStore.name(for: pet)
+        return Button { selection = pet } label: {
             VStack(spacing: 5) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05))
-                    if let preview {
-                        Image(decorative: preview, scale: 2)
-                            .resizable()
-                            .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
-                            .padding(6)
-                    } else if loaded {
-                        Image(systemName: "questionmark")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ProgressView().controlSize(.small)
+                        .fill(isSelected ? Color.accentColor.opacity(0.16) : .primary.opacity(0.05))
+                    switch store.previews[pet] {
+                    case .some(let image?): Image(decorative: image, scale: 2).resizable().scaledToFit().padding(6)
+                    case .some(nil): Image(systemName: "questionmark").foregroundStyle(.secondary)
+                    case nil: ProgressView().controlSize(.small)
                     }
                 }
                 .frame(height: 80)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2)
                 }
-
-                Text(Self.name(for: pet))
+                Text(name)
                     .font(.caption)
                     .foregroundStyle(isSelected ? .primary : .secondary)
                     .lineLimit(1)
@@ -167,78 +151,8 @@ private struct PetTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Self.name(for: pet))
+        .accessibilityLabel(name)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .task(id: pet) {
-            preview = await PetPreviews.shared.preview(for: pet)
-            loaded = true
-        }
-    }
-
-    /// `null-signal` reads as "Null Signal".
-    static func name(for pet: String) -> String {
-        pet.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
-    }
-}
-
-/// One still frame per pet, for the picker.
-///
-/// Each sprite sheet decodes to about 14 MB, so a preview decodes it off the main
-/// thread, copies out a single idle frame, and lets the sheet go.
-@MainActor
-final class PetPreviews {
-    static let shared = PetPreviews()
-
-    private var cache: [String: CGImage] = [:]
-    private var missing: Set<String> = []
-
-    func preview(for pet: String) async -> CGImage? {
-        if let cached = cache[pet] { return cached }
-        if missing.contains(pet) { return nil }
-
-        let rendered = await Task.detached(priority: .userInitiated) {
-            PetPreviews.render(pet: pet)
-        }.value
-
-        if let image = rendered?.image {
-            cache[pet] = image
-        } else {
-            missing.insert(pet)
-        }
-        return rendered?.image
-    }
-
-    private struct Rendered: @unchecked Sendable {
-        let image: CGImage
-    }
-
-    private nonisolated static func render(pet: String) -> Rendered? {
-        guard
-            let path = PetCatalog().imagePath(for: pet),
-            let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
-            let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { return nil }
-
-        let layout = PetAtlasLayout()
-        let width = sheet.width / layout.columns
-        let height = sheet.height / layout.rows
-        guard
-            let cell = sheet.cropping(to: CGRect(x: 0, y: 0, width: width, height: height)),
-            let space = CGColorSpace(name: CGColorSpace.sRGB),
-            let context = CGContext(
-                data: nil,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: 0,
-                space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-        else { return nil }
-
-        // A cropped image still holds the whole sheet; drawing it into its own
-        // bitmap is what lets the sheet be freed.
-        context.draw(cell, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return context.makeImage().map(Rendered.init)
+        .task { await store.loadPreview(pet) }
     }
 }

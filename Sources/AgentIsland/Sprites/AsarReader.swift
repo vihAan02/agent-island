@@ -11,70 +11,38 @@ struct AsarReader {
         var size: Int
     }
 
-    private let path: String
+    private let handle: FileHandle
     private let base: UInt64
     private let header: [String: Any]
 
     init?(path: String) {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
-        defer { try? handle.close() }
-
-        guard
-            let prefix = try? handle.read(upToCount: 16), prefix.count == 16
-        else { return nil }
-
-        func word(_ index: Int) -> UInt32 {
-            prefix.withUnsafeBytes { raw in
-                raw.loadUnaligned(fromByteOffset: index * 4, as: UInt32.self).littleEndian
-            }
+        guard let handle = FileHandle(forReadingAtPath: path),
+              let prefix = try? handle.read(upToCount: 16), prefix.count == 16 else { return nil }
+        let words = prefix.withUnsafeBytes { raw in
+            (0..<4).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self).littleEndian) }
         }
-        let headerSize = word(1)
-        let jsonLength = Int(word(3))
-        guard jsonLength > 0, jsonLength < 64 * 1024 * 1024 else { return nil }
-
-        guard
-            let jsonData = try? handle.read(upToCount: jsonLength), jsonData.count == jsonLength,
-            let object = (try? JSONSerialization.jsonObject(with: jsonData)) as? [String: Any]
-        else { return nil }
-
-        self.path = path
-        self.base = UInt64(8 + headerSize)
-        self.header = object
+        guard words[3] > 0, words[3] < 64 << 20,
+              let json = try? handle.read(upToCount: words[3]),
+              let header = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] else { return nil }
+        self.handle = handle
+        self.base = UInt64(8 + words[1])
+        self.header = header
     }
 
-    /// Looks up one path inside the archive, e.g. `webview/assets/pet.webp`.
-    func entry(at archivePath: String) -> Entry? {
+    /// The files in one directory of the archive, e.g. `webview/assets`, by name.
+    func files(inDirectory directory: String) -> [String: Entry] {
         var node = header
-        let components = archivePath.split(separator: "/").map(String.init)
-        for (index, component) in components.enumerated() {
-            guard let files = node["files"] as? [String: Any],
-                  let child = files[component] as? [String: Any] else { return nil }
-            if index == components.count - 1 {
-                guard let size = child["size"] as? Int else { return nil }
-                let offset = UInt64((child["offset"] as? String).flatMap(UInt64.init) ?? 0)
-                return Entry(offset: offset, size: size)
-            }
+        for component in directory.split(separator: "/") {
+            guard let child = (node["files"] as? [String: Any])?[String(component)] as? [String: Any] else { return [:] }
             node = child
         }
-        return nil
+        return (node["files"] as? [String: [String: Any]] ?? [:]).compactMapValues { file in
+            guard let size = file["size"] as? Int, let offset = (file["offset"] as? String).flatMap(UInt64.init) else { return nil }
+            return Entry(offset: offset, size: size)
+        }
     }
 
-    /// Names of the files in one directory of the archive.
-    func names(inDirectory directory: String) -> [String] {
-        var node = header
-        for component in directory.split(separator: "/").map(String.init) {
-            guard let files = node["files"] as? [String: Any],
-                  let child = files[component] as? [String: Any] else { return [] }
-            node = child
-        }
-        return ((node["files"] as? [String: Any])?.keys).map(Array.init) ?? []
-    }
-
-    func data(at archivePath: String) -> Data? {
-        guard let entry = entry(at: archivePath), let handle = FileHandle(forReadingAtPath: path) else {
-            return nil
-        }
-        defer { try? handle.close() }
+    func data(for entry: Entry) -> Data? {
         try? handle.seek(toOffset: base + entry.offset)
         return try? handle.read(upToCount: entry.size)
     }

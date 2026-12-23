@@ -42,49 +42,64 @@ struct MotionTests {
         #expect(!CircleMotion.shouldTuck(old, tuckAfter: 5, isPeeking: true, now: start))
     }
 
+    // MARK: - Moving
+
+    private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+
+    /// The biggest step any part of the motion takes from one 120th of a second to the next.
+    private func biggestStep(of value: (Date) -> Double, from: Double, to: Double) -> Double {
+        let values = stride(from: from, through: to, by: 1.0 / 120).map { value(at($0)) }
+        return zip(values, values.dropFirst()).map { abs($1 - $0) }.max() ?? 0
+    }
+
     @Test("A tucked circle slides in, then sits still")
     func tuckSettles() {
-        let live = session(.working, changedSecondsAgo: 1)
-        var motion = CircleMotion.advance(nil, session: live, tuck: false, now: start, retractDuration: retract)
-        #expect(!motion.isRetracting)
+        var motion = CircleMotion(at: CGPoint(x: 40, y: 16), now: start)
+        #expect(motion.isHidden(at: start), "a circle first seen with old news never flashes")
+        motion.setOut(true, at: start)
+        #expect(motion.isOut && !motion.isHidden(at: start))
 
-        let tuckAt = start.addingTimeInterval(6)
-        motion = CircleMotion.advance(motion, session: live, tuck: true, now: tuckAt, retractDuration: retract)
-        #expect(motion.retractingSince == tuckAt)
-        #expect(!motion.isHidden(now: tuckAt.addingTimeInterval(0.3), retractDuration: retract), "still sliding in")
-        #expect(motion.isHidden(now: tuckAt.addingTimeInterval(0.6), retractDuration: retract))
+        motion.setOut(false, at: at(6))
+        #expect(!motion.isHidden(at: at(6.3)), "still sliding in")
+        #expect(motion.isHidden(at: at(7)))
+        #expect(!motion.isMoving(at: at(7)))
 
         // Staying tucked does not restart the slide.
-        let later = tuckAt.addingTimeInterval(30)
-        motion = CircleMotion.advance(motion, session: live, tuck: true, now: later, retractDuration: retract)
-        #expect(motion.retractingSince == tuckAt)
-        #expect(motion.isHidden(now: later, retractDuration: retract))
+        motion.setOut(false, at: at(30))
+        #expect(motion.isHidden(at: at(30)))
     }
 
-    @Test("News or a peek brings a tucked circle back out")
-    func untucks() {
-        let live = session(.working, changedSecondsAgo: 60)
-        let tucked = CircleMotion(appearedAt: start.addingTimeInterval(-60), retractingSince: start.addingTimeInterval(-50))
-
-        let now = start
-        let motion = CircleMotion.advance(tucked, session: live, tuck: false, now: now, retractDuration: retract)
-        #expect(!motion.isRetracting)
-        #expect(motion.appearedAt == now, "it emerges again from the notch")
+    @Test("A circle that turns back mid-flight carries on from where it is")
+    func reversesWithoutAJump() {
+        var motion = CircleMotion(at: CGPoint(x: 40, y: 16), now: start)
+        motion.setOut(true, at: start)
+        let before = motion.progress.value(at: at(0.15))
+        motion.setOut(false, at: at(0.15))
+        #expect(abs(motion.progress.value(at: at(0.15)) - before) < 1e-9)
+        motion.setOut(true, at: at(0.25))
+        #expect(biggestStep(of: { motion.progress.value(at: $0) }, from: 0.25, to: 2) < 0.08)
     }
 
-    @Test("A retiring circle never comes back out")
-    func retiringStaysIn() {
-        let ending = session(.working, changedSecondsAgo: 0, retiring: true)
-        let sliding = CircleMotion(appearedAt: start.addingTimeInterval(-10), retractingSince: start)
-        let motion = CircleMotion.advance(sliding, session: ending, tuck: false, now: start.addingTimeInterval(0.2), retractDuration: retract)
-        #expect(motion.retractingSince == start)
+    @Test("Every spring ends without a visible last step, however far it goes", arguments: [
+        SpringMotion.Tuning.emerge, .retract, .reflow, .drop, .hover, .cardOpen, .details, .cardClose,
+    ])
+    func settlesSmoothly(tuning: SpringMotion.Tuning) {
+        let spring = SpringMotion(from: 0, to: 320, velocity: 0, start: start, tuning: tuning)
+        let end = spring.settlesAt.addingTimeInterval(-1e-4)
+        #expect(abs(spring.value(at: end) - 320) < 0.5, "less than a pixel on a Retina display")
+        #expect(spring.value(at: spring.settlesAt) == 320)
     }
 
-    @Test("A circle first seen with old news starts hidden instead of flashing")
-    func oldNewsStartsHidden() {
-        let stale = session(.working, changedSecondsAgo: 600)
-        let motion = CircleMotion.advance(nil, session: stale, tuck: true, now: start, retractDuration: retract)
-        #expect(motion.isHidden(now: start, retractDuration: retract))
+    @Test("A hidden circle moves unseen; one that is out glides")
+    func moves() {
+        var motion = CircleMotion(at: CGPoint(x: 40, y: 16), now: start)
+        motion.move(to: CGPoint(x: 90, y: 16), at: start)
+        #expect(motion.place(at: start).x == 90)
+        motion.setOut(true, at: start)
+        motion.move(to: CGPoint(x: 40, y: 16), at: at(2))
+        #expect(motion.place(at: at(2)).x == 90)
+        #expect(biggestStep(of: { motion.place(at: $0).x }, from: 2, to: 4) < 6)
+        #expect(motion.place(at: at(4)).x == 40)
     }
 }
 

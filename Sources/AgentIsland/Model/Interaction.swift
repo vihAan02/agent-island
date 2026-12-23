@@ -5,40 +5,23 @@ struct AgentQuestion: Sendable, Equatable {
     struct Option: Sendable, Equatable {
         var label: String
         var description: String?
-
-        init(label: String, description: String? = nil) {
-            self.label = label
-            self.description = description
-        }
     }
 
     var question: String
     var header: String?
     var options: [Option]
-    var multiSelect: Bool
-
-    init(question: String, header: String? = nil, options: [Option], multiSelect: Bool = false) {
-        self.question = question
-        self.header = header
-        self.options = options
-        self.multiSelect = multiSelect
-    }
+    var multiSelect = false
 
     /// The questions in an AskUserQuestion call's input, or nil if it has none.
     static func parse(toolInput: Any?) -> [AgentQuestion]? {
         guard let entries = (toolInput as? [String: Any])?["questions"] as? [[String: Any]] else { return nil }
         let questions = entries.compactMap { entry -> AgentQuestion? in
             guard let text = entry["question"] as? String, !text.isEmpty else { return nil }
-            let options = ((entry["options"] as? [[String: Any]]) ?? []).compactMap { option -> Option? in
-                guard let label = option["label"] as? String else { return nil }
-                return Option(label: label, description: option["description"] as? String)
+            let options = (entry["options"] as? [[String: Any]] ?? []).compactMap { option in
+                (option["label"] as? String).map { Option(label: $0, description: option["description"] as? String) }
             }
-            return AgentQuestion(
-                question: text,
-                header: entry["header"] as? String,
-                options: options,
-                multiSelect: (entry["multiSelect"] as? Bool) ?? false
-            )
+            return AgentQuestion(question: text, header: entry["header"] as? String, options: options,
+                                 multiSelect: entry["multiSelect"] as? Bool ?? false)
         }
         return questions.isEmpty ? nil : questions
     }
@@ -54,13 +37,9 @@ enum PendingAsk: Sendable, Equatable {
     /// The ask a tool call makes, for the two tools that wait on the user.
     static func parse(toolName: String?, toolInput: Any?) -> PendingAsk? {
         switch toolName {
-        case "AskUserQuestion":
-            return AgentQuestion.parse(toolInput: toolInput).map(PendingAsk.questions)
-        case "ExitPlanMode":
-            let plan = (toolInput as? [String: Any])?["plan"] as? String
-            return .plan(plan ?? "")
-        default:
-            return nil
+        case "AskUserQuestion": AgentQuestion.parse(toolInput: toolInput).map(PendingAsk.questions)
+        case "ExitPlanMode": .plan((toolInput as? [String: Any])?["plan"] as? String ?? "")
+        default: nil
         }
     }
 }
@@ -87,18 +66,10 @@ struct ActivityItem: Sendable, Equatable {
     var text: String
     var at: Date?
 
-    init(kind: Kind, text: String, at: Date? = nil) {
-        self.kind = kind
-        self.text = text
-        self.at = at
-    }
-
     /// Flattens and trims text for a one- or two-line row.
     static func clip(_ text: String, _ limit: Int = 240) -> String {
-        let flat = text
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "  ", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only the start can show, however long the text is.
+        let flat = text.prefix(limit * 4).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return flat.count > limit ? String(flat.prefix(limit - 1)) + "\u{2026}" : flat
     }
 }

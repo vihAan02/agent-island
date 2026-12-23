@@ -1,78 +1,78 @@
+import CoreGraphics
 import Foundation
 
-/// Where one circle is in its slide out of, or back into, the notch.
-///
-/// Pure bookkeeping with no clock of its own, kept apart from the view model so the
-/// "pop, then tuck back" rules can be tested.
+/// Everything about one circle that moves: how far out of the notch it is, where it
+/// rests, and how much it swells under the pointer. Each part is a spring that can
+/// change its mind mid-flight, so nothing ever jumps.
 struct CircleMotion: Equatable, Sendable {
-    /// When the circle last started sliding out of the notch.
-    var appearedAt: Date
-    /// When it started sliding back in. Set while it is on the way in, and kept once
-    /// it is hidden: a tucked circle is one that retracted but whose session lives on.
-    var retractingSince: Date?
+    /// 0 is tucked inside the notch, 1 fully out.
+    private(set) var progress: SpringMotion
+    private(set) var x: SpringMotion
+    private(set) var y: SpringMotion
+    /// 1, or a touch more while hovered.
+    private(set) var swell: SpringMotion
 
-    init(appearedAt: Date, retractingSince: Date? = nil) {
-        self.appearedAt = appearedAt
-        self.retractingSince = retractingSince
+    static let hoverSwell = 1.14
+
+    /// A circle starts inside the notch, with its place already decided.
+    init(at place: CGPoint, now: Date) {
+        progress = SpringMotion(at: 0, now: now)
+        x = SpringMotion(at: place.x, now: now)
+        y = SpringMotion(at: place.y, now: now)
+        swell = SpringMotion(at: 1, now: now)
     }
 
-    var isRetracting: Bool { retractingSince != nil }
+    /// Out of the notch, or on its way out.
+    var isOut: Bool { progress.to == 1 }
+    /// Where it is heading, or already sits.
+    var restingPlace: CGPoint { CGPoint(x: x.to, y: y.to) }
 
-    /// True once the circle has finished sliding in and sits hidden in the notch.
-    /// Nothing about it moves any more, so it needs no frames.
-    func isHidden(now: Date, retractDuration: TimeInterval) -> Bool {
-        guard let retractingSince else { return false }
-        return now.timeIntervalSince(retractingSince) >= retractDuration
+    func place(at date: Date) -> CGPoint { CGPoint(x: x.value(at: date), y: y.value(at: date)) }
+
+    /// Back inside the notch and still. It needs no frames, and takes up no place.
+    func isHidden(at date: Date) -> Bool { !isOut && progress.isSettled(at: date) }
+
+    func isMoving(at date: Date) -> Bool { settlesAt > date }
+
+    var settlesAt: Date {
+        isOut ? max(progress.settlesAt, x.settlesAt, y.settlesAt, swell.settlesAt) : progress.settlesAt
     }
 
-    /// Whether a circle should be hidden in the notch right now.
+    mutating func setOut(_ out: Bool, at date: Date) {
+        progress.retarget(to: out ? 1 : 0, at: date, tuning: out ? .emerge : .retract)
+    }
+
+    mutating func setHovered(_ hovered: Bool, at date: Date) {
+        swell.retarget(to: hovered ? Self.hoverSwell : 1, at: date, tuning: .hover)
+    }
+
+    /// Glides to a new place. Nobody sees a hidden circle move; it just comes out there.
+    mutating func move(to place: CGPoint, at date: Date) {
+        if isHidden(at: date) {
+            x = SpringMotion(at: place.x, now: date)
+            y = SpringMotion(at: place.y, now: date)
+        } else {
+            x.retarget(to: place.x, at: date)
+            y.retarget(to: place.y, at: date)
+        }
+    }
+
+    /// Thrown from where it was let go, at the speed it had.
+    mutating func land(at place: CGPoint, from point: CGPoint, velocity: CGVector, at date: Date) {
+        x.release(from: point.x, velocity: velocity.dx, to: place.x, at: date)
+        y.release(from: point.y, velocity: velocity.dy, to: place.y, at: date)
+    }
+
+    /// Whether a circle should hide in the notch right now.
     ///
     /// - Parameters:
     ///   - tuckAfter: How long news stays out before the circle tucks back, or nil
     ///     when circles stay out for as long as the agent works.
     ///   - isPeeking: The pointer is at the notch, which holds every circle out.
-    static func shouldTuck(
-        _ session: AgentSession,
-        tuckAfter: TimeInterval?,
-        isPeeking: Bool,
-        now: Date
-    ) -> Bool {
+    static func shouldTuck(_ session: AgentSession, tuckAfter: TimeInterval?, isPeeking: Bool, now: Date) -> Bool {
         guard let tuckAfter, !session.isRetiring, !isPeeking else { return false }
         // Anything still waiting on you stays out until it is answered.
         guard !session.status.demandsAttention else { return false }
         return now.timeIntervalSince(session.statusChangedAt) > tuckAfter
-    }
-
-    /// Moves a circle on, given its session and whether it should be hidden.
-    ///
-    /// - Parameters:
-    ///   - previous: The circle's motion so far, or nil the first time it is seen.
-    ///   - tuck: The answer from `shouldTuck`.
-    static func advance(
-        _ previous: CircleMotion?,
-        session: AgentSession,
-        tuck: Bool,
-        now: Date,
-        retractDuration: TimeInterval
-    ) -> CircleMotion {
-        let hide = session.isRetiring || tuck
-
-        guard var motion = previous else {
-            // A circle whose news is already old starts out hidden, rather than
-            // popping out only to slide straight back in.
-            return CircleMotion(
-                appearedAt: now,
-                retractingSince: hide ? now.addingTimeInterval(-retractDuration) : nil
-            )
-        }
-
-        if hide {
-            if motion.retractingSince == nil { motion.retractingSince = now }
-        } else if motion.retractingSince != nil {
-            // Fresh news, a peek, or switching tucking off brings it back out.
-            motion.retractingSince = nil
-            motion.appearedAt = now
-        }
-        return motion
     }
 }

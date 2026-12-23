@@ -11,7 +11,7 @@ struct MainWindowView: View {
             List(selection: $state.section) {
                 ForEach(MainSection.allCases) { section in
                     Label(section.title, systemImage: section.systemImage)
-                        .badge(section == .agents ? model.liveSessions.count : 0)
+                        .badge(section == .agents ? model.sessions.count : 0)
                         .tag(section)
                 }
             }
@@ -38,7 +38,7 @@ struct AgentsPane: View {
     let showHooks: () -> Void
 
     var body: some View {
-        let sessions = model.liveSessions
+        let sessions = model.sessions
 
         VStack(spacing: 0) {
             if model.settings.watchClaude, hooks.state(for: .claude) != .installed {
@@ -79,7 +79,7 @@ private struct AgentRow: View {
         let accent = IslandStyle.ring(for: session)
 
         HStack(spacing: 12) {
-            MascotBadge(session: session, petID: petID)
+            CircleBadge(session: session, pet: petID)
                 .frame(width: 44, height: 44)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -132,44 +132,6 @@ private struct AgentRow: View {
         if let branch = session.branch, !branch.isEmpty { parts.append(branch) }
         if let host = session.hostLabel { parts.append(host) }
         return parts.isEmpty ? session.kind.rawValue.capitalized : parts.joined(separator: " \u{00b7} ")
-    }
-}
-
-/// The mascot in its status ring, the way the island draws it, at a gentle frame rate.
-private struct MascotBadge: View {
-    let session: AgentSession
-    let petID: String
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { context in
-            let clock = context.date.timeIntervalSinceReferenceDate
-            let secondsInStatus = context.date.timeIntervalSince(session.statusChangedAt)
-
-            ZStack {
-                Circle().fill(.black)
-                switch session.kind {
-                case .claude:
-                    ClawdView(
-                        status: session.status,
-                        color: session.status == .error ? IslandStyle.error : IslandStyle.claude,
-                        clock: clock,
-                        secondsInStatus: secondsInStatus
-                    )
-                    .padding(9)
-                case .codex:
-                    CodexPetView(
-                        petID: petID,
-                        status: session.status,
-                        clock: clock,
-                        secondsInStatus: secondsInStatus,
-                        fallbackColor: IslandStyle.codex
-                    )
-                    .padding(5)
-                }
-                Circle().strokeBorder(IslandStyle.ring(for: session), lineWidth: 2.5)
-            }
-            .opacity(session.status == .idle ? 0.6 : 1)
-        }
     }
 }
 
