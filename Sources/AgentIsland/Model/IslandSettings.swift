@@ -47,6 +47,9 @@ final class IslandSettings {
     var awakeDarkensLid: Bool { didSet { save(awakeDarkensLid, "awakeDarkensLid") } }
     /// How long a trigger ended by hand stays ended, in seconds. Zero is until its rule has let go.
     var awakeRestartAfter: TimeInterval { didSet { save(awakeRestartAfter, "awakeRestartAfter") } }
+    /// Run when the Mac starts to be kept awake, and when that ends. Empty for none.
+    var awakeStartScript: String { didSet { save(awakeStartScript, "awakeStartScript") } }
+    var awakeEndScript: String { didSet { save(awakeEndScript, "awakeEndScript") } }
     var awakeAtLaunch: LaunchTimer { didSet { save(awakeAtLaunch.rawValue, "awakeAtLaunch") } }
     var awakeShowsTime: Bool { didSet { save(awakeShowsTime, "awakeShowsTime") } }
     // What ends a timer early. A session is only ever ended by its chat.
@@ -74,6 +77,8 @@ final class IslandSettings {
         awakeSaverExceptions = defaults.dictionary(forKey: "awakeSaverExceptions") as? [String: String] ?? [:]
         awakeDarkensLid = defaults.object(forKey: "awakeDarkensLid") as? Bool ?? true
         awakeRestartAfter = defaults.object(forKey: "awakeRestartAfter") as? Double ?? 0
+        awakeStartScript = defaults.string(forKey: "awakeStartScript") ?? ""
+        awakeEndScript = defaults.string(forKey: "awakeEndScript") ?? ""
         awakeAtLaunch = defaults.string(forKey: "awakeAtLaunch").flatMap(LaunchTimer.init) ?? .off
         awakeShowsTime = defaults.object(forKey: "awakeShowsTime") as? Bool ?? false
         awakeEndsOnSleep = defaults.object(forKey: "awakeEndsOnSleep") as? Bool ?? true

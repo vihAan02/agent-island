@@ -51,12 +51,24 @@ extension IslandModel {
         rebuild()
     }
 
-    /// Does what an `agentisland://` link says.
-    func follow(_ link: AwakeLink) {
+    /// Does what a link, a script, or a shortcut says. False if there was nothing to do it to.
+    @discardableResult
+    func follow(_ link: AwakeLink) -> Bool {
         switch link {
         case .signal(let name, let isOn): awake.triggers.setSignal(name, isOn)
+        case .start(let minutes): awake.turnOn(minutes.map { .date(Date() + Double($0) * 60) } ?? .never)
+        case .startUntilFinished(let id):
+            // The id as the agent itself knows it will do. One whose circle is hidden counts too.
+            guard let session = ([id] + AgentKind.allCases.map { "\($0.rawValue):\(id)" }).lazy.compactMap(reducer.session).first else { return false }
+            awake.turnOn(.agent(id: session.id), title: session.displayTitle)
+        case .extend(let minutes):
+            guard case .date = awake.timer?.end else { return false }
+            awake.extendTimer(by: Double(minutes) * 60)
+        case .end: awake.turnAllOff()
+        case .triggers(let isOn): awake.pauseTriggers(!isOn)
         }
         rebuild()
+        return true
     }
 
     /// A Focus with the app's filter went on or off.

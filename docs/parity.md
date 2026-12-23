@@ -117,12 +117,24 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Display and screen saver chosen for each trigger | Tested for the display. The screen saver is built |
 | A notification chosen for each trigger | Missing. It comes with notifications, in group k |
 | Pause every trigger | Tested |
-| A delay before one ended by hand can start again | Built |
+| A delay before one ended by hand can start again | Tested |
+
+## i. Automation
+
+[How to use it](automation.md)
+
+| Feature | Status |
+|---|---|
+| AppleScript | Tested |
+| `agentisland://` links | Tested through the hook helper. Opening one is built |
+| Shortcuts, Spotlight, and Siri | Built. The bundle lists the actions |
+| Signals that expire | Tested, in group e |
+| Scripts that run at the start and end | Tested |
+| Scripts that feed a trigger | Tested, in group e. Without settings of their own in the app |
 
 ## Still to come
 
 | Group | Status |
 |---|---|
-| i. Automation: AppleScript, links, Shortcuts, signals, scripts | Missing |
 | j. While away: drives, screen lock, mouse | Missing |
 | k. App: hot keys, notifications, sounds, icon, statistics, logs | Missing. Opening at login is built |
