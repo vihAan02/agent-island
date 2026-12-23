@@ -218,6 +218,7 @@ enum DevTools {
         ]
         write("card", columns: 3, [
             ("pouring", await card(after: 0.12, details: false, [])), ("pouring", await card(after: 0.2, details: false, [])), ("open", await card(details: false, [])),
+            ("kept awake", await card(details: false, []) { model in model.keepAwake(model.sessions[0], true) }),
             ("question", await card(details: false, [hook("c", .permissionRequest) { $0.toolSummary = "Bash(git push)" }])),
             ("complete", await card(details: false, [hook("c", .stop)])), ("error", await card(details: false, [hook("c", .stopFailure) { $0.errorText = "Overloaded" }])),
         ])
@@ -245,12 +246,37 @@ enum DevTools {
             hook("c", .userPromptSubmit), registry([("c", "Drag circles between sides", .ultra), ("d", "Fix the flaky test", .low)]),
             hook("d", .permissionRequest) { $0.toolSummary = "Bash(npm test)" }, codex("x", .discovered(cwd: "/tmp/model", title: "Choose a model")), codex("x", .taskStarted),
         ])
+        model.keepAwake(model.sessions[0], true)
+        let menu = NSHostingMenu(rootView: IslandMenu(model: model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper))
+        try? outline(menu).write(toFile: "\(directory)/menu.txt", atomically: true, encoding: .utf8)
         for section in MainSection.allCases {
             MainWindowController.shared.show(section)
             try? await Task.sleep(for: .milliseconds(900))
             guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.resizable) && $0.isVisible }) else { continue }
             save(await photograph(window), to: "\(directory)/window-\(section.rawValue).png")
+            // A page too long for the window is shown from its end as well.
+            guard let page = longestPage(in: window.contentView), let document = page.documentView else { continue }
+            document.scroll(NSPoint(x: 0, y: document.isFlipped ? document.frame.height : 0))
+            save(await photograph(window), to: "\(directory)/window-\(section.rawValue)-end.png")
         }
+    }
+
+    /// The menu bar menu, written out: its items, and what is ticked, dimmed, or inside them.
+    private static func outline(_ menu: NSMenu, indent: String = "") -> String {
+        menu.delegate?.menuNeedsUpdate?(menu)
+        menu.update()
+        return menu.items.map { item in
+            if item.isSeparatorItem { return indent + "----\n" }
+            let marks = (item.state == .on ? "\u{2713} " : "  ") + item.title + (item.isEnabled || item.isSectionHeader ? "" : "  (dimmed)")
+            return indent + marks + "\n" + (item.submenu.map { outline($0, indent: indent + "      ") } ?? "")
+        }.joined()
+    }
+
+    /// The scroll view with the most out of sight, if any has something out of sight.
+    private static func longestPage(in view: NSView?) -> NSScrollView? {
+        func hidden(_ page: NSScrollView) -> CGFloat { (page.documentView?.frame.height ?? 0) - page.contentView.bounds.height }
+        func pages(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(pages) }
+        return view.map(pages)?.filter { hidden($0) > 40 }.max { hidden($0) < hidden($1) }
     }
 
     /// What the window server shows for one of our own windows, which needs no permission.

@@ -7,7 +7,7 @@ struct AgentIslandApp: App {
 
     var body: some Scene {
         MenuBarExtra("Agent Island", systemImage: "circle.grid.2x1.left.filled") {
-            IslandMenu(model: AppEnvironment.shared.model, hooks: AppEnvironment.shared.hooks)
+            IslandMenu(model: AppEnvironment.shared.model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper)
         }
     }
 }
@@ -18,6 +18,7 @@ final class AppEnvironment {
     static let shared = AppEnvironment()
 
     let hooks = HookManager()
+    let powerHelper = PowerHelper()
     let model = IslandModel(settings: IslandSettings())
 }
 
@@ -99,10 +100,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// The menu bar menu: what is running, what to watch, hooks, and the way into the window.
+/// The menu bar menu: what is running, what keeps the Mac awake, what to watch, hooks, and
+/// the way into the window.
 struct IslandMenu: View {
     let model: IslandModel
     let hooks: HookManager
+    let powerHelper: PowerHelper
 
     var body: some View {
         @Bindable var settings = model.settings
@@ -110,6 +113,9 @@ struct IslandMenu: View {
         Text(model.summary)
         Button("Open Agent Island\u{2026}") { MainWindowController.shared.show(.agents) }
             .keyboardShortcut("o")
+        Divider()
+
+        AwakeMenu(model: model, helper: powerHelper)
         Divider()
 
         Toggle("Watch Claude Code", isOn: $settings.watchClaude)
