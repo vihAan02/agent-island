@@ -47,6 +47,12 @@ final class IslandSettings {
     var awakeDarkensLid: Bool { didSet { save(awakeDarkensLid, "awakeDarkensLid") } }
     /// How long a trigger ended by hand stays ended, in seconds. Zero is until its rule has let go.
     var awakeRestartAfter: TimeInterval { didSet { save(awakeRestartAfter, "awakeRestartAfter") } }
+    /// While nobody is here: when to lock the screen, and how often to move the mouse, in
+    /// seconds. Zero is never.
+    var awakeLockAfter: TimeInterval { didSet { save(awakeLockAfter, "awakeLockAfter") } }
+    var awakeMoveEvery: TimeInterval { didSet { save(awakeMoveEvery, "awakeMoveEvery") } }
+    /// Drives to keep from sleeping, by id, with their names.
+    var awakeDrives: [String: String] { didSet { save(awakeDrives, "awakeDrives") } }
     /// Run when the Mac starts to be kept awake, and when that ends. Empty for none.
     var awakeStartScript: String { didSet { save(awakeStartScript, "awakeStartScript") } }
     var awakeEndScript: String { didSet { save(awakeEndScript, "awakeEndScript") } }
@@ -77,6 +83,9 @@ final class IslandSettings {
         awakeSaverExceptions = defaults.dictionary(forKey: "awakeSaverExceptions") as? [String: String] ?? [:]
         awakeDarkensLid = defaults.object(forKey: "awakeDarkensLid") as? Bool ?? true
         awakeRestartAfter = defaults.object(forKey: "awakeRestartAfter") as? Double ?? 0
+        awakeLockAfter = defaults.object(forKey: "awakeLockAfter") as? Double ?? 0
+        awakeMoveEvery = defaults.object(forKey: "awakeMoveEvery") as? Double ?? 0
+        awakeDrives = defaults.dictionary(forKey: "awakeDrives") as? [String: String] ?? [:]
         awakeStartScript = defaults.string(forKey: "awakeStartScript") ?? ""
         awakeEndScript = defaults.string(forKey: "awakeEndScript") ?? ""
         awakeAtLaunch = defaults.string(forKey: "awakeAtLaunch").flatMap(LaunchTimer.init) ?? .off

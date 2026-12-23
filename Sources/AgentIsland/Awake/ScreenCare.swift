@@ -54,7 +54,7 @@ final class ScreenCare {
     }
 
     private func look() {
-        guard let want, Self.wantsSaver(want, idle: Self.idleTime, inFront: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+        guard let want, Self.wantsSaver(want, idle: Idle.time, inFront: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
                                         isRunning: !NSRunningApplication.runningApplications(withBundleIdentifier: Self.saver).isEmpty) else { return }
         NSWorkspace.shared.openApplication(at: Self.engine, configuration: .init())
     }
@@ -64,12 +64,7 @@ final class ScreenCare {
         return inFront.map(want.exceptions.contains) != true
     }
 
-    /// Since the last key, click, or move, in any app.
-    static var idleTime: TimeInterval {
-        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-    }
-
-    private static func turnScreenOff() {
+    static func turnScreenOff() {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
         process.arguments = ["displaysleepnow"]

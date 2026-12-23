@@ -188,6 +188,9 @@ final class AwakeController {
         // A screen that may go off by itself needs no help with its screen saver.
         let saverAfter = display.staysOn && display.saverAfter > 0 ? display.saverAfter : nil
         hold?.setScreen(new.isHolding ? ScreenCare.Want(saverAfter: saverAfter, exceptions: Set(settings.awakeSaverExceptions.keys), isDark: isDark) : nil)
+        hold?.setAway(new.isHolding ? AwayCare.Want(lockAfter: settings.awakeLockAfter > 0 ? settings.awakeLockAfter : nil,
+                                                    moveEvery: settings.awakeMoveEvery > 0 ? settings.awakeMoveEvery : nil,
+                                                    exceptions: Set(settings.awakeSaverExceptions.keys), drives: Set(settings.awakeDrives.keys)) : nil)
         // After the hold, which has to take over from the wake before it is forgotten.
         if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) }
         let timer = tellTimeLeft(settings.awakeShowsTime, now: now)

@@ -132,9 +132,16 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Scripts that run at the start and end | Tested |
 | Scripts that feed a trigger | Tested, in group e. Without settings of their own in the app |
 
+## j. While you are away
+
+| Feature | Status |
+|---|---|
+| Keep external and network drives from sleeping | Tested with a disk image |
+| Lock the screen | Built. When it does so is tested, and locking itself is not |
+| Move the mouse | Built. Needs permission under Accessibility |
+
 ## Still to come
 
 | Group | Status |
 |---|---|
-| j. While away: drives, screen lock, mouse | Missing |
 | k. App: hot keys, notifications, sounds, icon, statistics, logs | Missing. Opening at login is built |

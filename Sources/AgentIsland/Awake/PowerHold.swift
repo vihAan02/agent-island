@@ -21,6 +21,11 @@ final class PowerHold {
     /// How to look after the screen meanwhile, or nil when nothing is held.
     func setScreen(_ want: ScreenCare.Want?) { screen.set(want) }
 
+    private let away = AwayCare()
+
+    /// What to do while nobody is here, or nil when nothing is held.
+    func setAway(_ want: AwayCare.Want?) { away.set(want) }
+
     init(onWakeSet: @escaping @Sendable (Date?) -> Void, onLidChange: @escaping @Sendable (PowerHelperLink.State) -> Void) {
         link = PowerHelperLink(onWakeSet: onWakeSet, onChange: onLidChange)
     }
