@@ -14,6 +14,9 @@ struct AwakeEndsTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let name = "awake-\(UUID().uuidString.prefix(8))", program = folder.appendingPathComponent(name)
         try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: program)
+        // macOS can stop a copy of one of its own programs, unless it is signed afresh.
+        let sign = try Process.run(URL(fileURLWithPath: "/usr/bin/codesign"), arguments: ["--force", "--sign", "-", program.path])
+        sign.waitUntilExit()
         #expect(!AwakeEnds.isRunning(process: name))
         let process = Process()
         process.executableURL = program
