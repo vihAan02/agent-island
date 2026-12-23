@@ -12,6 +12,8 @@ struct CircleLayout: Identifiable, Equatable {
     var progress: Double
     /// Grows a touch while the pointer rests on it.
     var swell: Double
+    /// How far it is from its own place, from 0, in it, to 1, some way off.
+    var travel: Double = 0
 
     var id: String { session.id }
     /// The mascot fades in only once the circle has pulled clear of the notch.
@@ -19,6 +21,16 @@ struct CircleLayout: Identifiable, Equatable {
     var contentScale: Double { (0.62 + 0.38 * min(max(progress, 0), 1)) * swell }
     var rect: CGRect {
         CGRect(origin: center, size: .zero).insetBy(dx: -diameter * swell / 2, dy: -diameter * swell / 2)
+    }
+
+    /// 1 while it comes out of the notch or goes back in, easing to 0 as it arrives.
+    private var emergence: Double { 1 - smoothstep(progress, from: 0.75, to: 1) }
+    /// How liquid it is, from 0, rigid, to 1. Only a circle on the move is liquid at all.
+    var fluidity: Double { max(emergence, travel) }
+    /// And between it and another circle. Two that make room together keep their distance,
+    /// so neither has a reason to flow.
+    func fluidity(with other: CircleLayout) -> Double {
+        max(emergence, other.emergence, abs(travel - other.travel))
     }
 }
 
@@ -31,15 +43,14 @@ enum IslandLayout {
             guard let side = bubble.side, !bubble.motion.isHidden(at: now) else { return nil }
             var layout = CircleLayout(session: bubble.session, side: side, rank: bubble.rank, center: .zero,
                                       diameter: geometry.circleDiameter, progress: 1, swell: bubble.motion.swell.value(at: now))
-            if let press = model.press, press.id == bubble.id, let center = press.center {
-                layout.center = center
-            } else {
-                // Out of the notch wall, towards a resting place on springs of its own.
-                layout.progress = bubble.motion.progress.value(at: now)
-                let start = geometry.slotOrigin(side: side), end = bubble.motion.place(at: now)
-                layout.center = CGPoint(x: start.x + (end.x - start.x) * layout.progress,
-                                        y: start.y + (end.y - start.y) * layout.progress)
-            }
+            let held = model.press.flatMap { $0.id == bubble.id ? $0.center : nil }
+            let rest = bubble.motion.restingPlace, place = held ?? bubble.motion.place(at: now)
+            layout.travel = smoothstep(hypot(place.x - rest.x, place.y - rest.y), from: 1, to: 16)
+            // Out of the notch wall, towards a place on springs of its own. One being
+            // dragged is simply where it is.
+            if held == nil { layout.progress = bubble.motion.progress.value(at: now) }
+            let start = geometry.slotOrigin(side: side)
+            layout.center = CGPoint(x: start.x + (place.x - start.x) * layout.progress, y: start.y + (place.y - start.y) * layout.progress)
             // A swollen circle grows downwards rather than off the top of the screen.
             layout.center.y = max(layout.center.y, layout.diameter * layout.swell / 2 + 1)
             return layout
@@ -52,15 +63,8 @@ enum IslandLayout {
     static func cardRect(around x: CGFloat, geometry: NotchGeometry, details: Double) -> CGRect {
         let size = ExpandedCard.size(details: details)
         let rightmost = max(12, geometry.panelFrame.width - size.width - 12)
-        // Far enough below the row not to fuse with the circles beside the one it came from.
+        // Clear of a swollen circle above it.
         return CGRect(origin: CGPoint(x: min(max(x - size.width / 2, 12), rightmost), y: geometry.notchRect.maxY + 9), size: size)
-    }
-
-    /// How far the notch wall swells on one side while a circle is pulling away. This is
-    /// the part that reads as the bezel stretching.
-    static func bulge(_ circles: [CircleLayout], side: IslandSide) -> CGFloat {
-        circles.filter { $0.side == side && $0.rank == 0 }
-            .map { 7 * sin(min(max($0.progress / 0.65, 0), 1) * .pi) }.max() ?? 0
     }
 }
 
@@ -75,6 +79,8 @@ struct CardFrame: Equatable {
     /// 0 is the circle, 1 the full card; on a spring, so it can pass 1 a little.
     var openness: Double
     var details: Double
+    /// It hangs clear of its circle, with edges of its own, once it has poured out.
+    var fluidity: Double { 1 - smoothstep(openness, from: 0.55, to: 0.95) }
 
     @MainActor
     init?(of model: IslandModel, circles: [CircleLayout], at now: Date) {
