@@ -254,6 +254,8 @@ enum TranscriptSignal: Sendable, Equatable {
     case toolFinished(rejected: Bool)
     case interrupted
     case apiError(String?)
+    /// The error just before it was a usage limit.
+    case usageLimit(UsageLimit)
     case assistantActivity
     /// A slash command such as `/compact` is over: it finished, failed, or was
     /// cancelled. Claude writes these lines once the command ends.

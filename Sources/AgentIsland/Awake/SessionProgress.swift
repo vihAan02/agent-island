@@ -16,6 +16,8 @@ struct SessionProgress: Equatable, Sendable {
     /// When a tool last ran in it, a subagent's included.
     var lastWork: Date
     var leftovers = Leftovers()
+    /// The usage limit it ran into, if that is why it is over.
+    var limit: UsageLimit?
 }
 
 /// What a turn left running when it ended, as its Stop hook tells it. All of it is

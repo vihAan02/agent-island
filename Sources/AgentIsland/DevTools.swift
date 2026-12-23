@@ -247,6 +247,8 @@ enum DevTools {
             hook("d", .permissionRequest) { $0.toolSummary = "Bash(npm test)" }, codex("x", .discovered(cwd: "/tmp/model", title: "Choose a model")), codex("x", .taskStarted),
         ])
         model.keepAwake(model.sessions[0], true)
+        // These pictures get published, and the real list says what runs on this Mac.
+        SleepBlockers.sample = [.init(id: 1, name: "Music", reasons: ["Playing"]), .init(id: 2, name: "backupd", reasons: ["Backing up"])]
         let menu = NSHostingMenu(rootView: IslandMenu(model: model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper))
         try? outline(menu).write(toFile: "\(directory)/menu.txt", atomically: true, encoding: .utf8)
         for section in MainSection.allCases {
@@ -254,10 +256,13 @@ enum DevTools {
             try? await Task.sleep(for: .milliseconds(900))
             guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.resizable) && $0.isVisible }) else { continue }
             save(await photograph(window), to: "\(directory)/window-\(section.rawValue).png")
-            // A page too long for the window is shown from its end as well.
+            // A page too long for the window is shown a windowful at a time.
             guard let page = longestPage(in: window.contentView), let document = page.documentView else { continue }
-            document.scroll(NSPoint(x: 0, y: document.isFlipped ? document.frame.height : 0))
-            save(await photograph(window), to: "\(directory)/window-\(section.rawValue)-end.png")
+            let step = page.contentView.bounds.height - 110
+            for (index, y) in stride(from: step, to: document.frame.height - 110, by: step).enumerated() {
+                document.scroll(NSPoint(x: 0, y: y))
+                save(await photograph(window), to: "\(directory)/window-\(section.rawValue)-\(index + 2).png")
+            }
         }
     }
 

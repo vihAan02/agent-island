@@ -57,6 +57,8 @@ struct SessionReducer: Sendable {
         var leftovers = Leftovers()
         /// When a tool last ran in it, a subagent's included.
         var lastWork = Date.distantPast
+        /// The usage limit that stopped it, until it gets going again.
+        var limit: UsageLimit?
         /// Hidden by the user, until they next send it a message. Its status is kept up
         /// all the same, for keeping the Mac awake.
         var dismissedAt: Date?
@@ -75,6 +77,7 @@ struct SessionReducer: Sendable {
                 session.statusChangedAt = date
                 session.refreshBranch()
             }
+            if status != .error { limit = nil }
             session.detail = detail
             session.lastActivity = max(session.lastActivity, date)
             quietSince = nil
@@ -180,7 +183,7 @@ struct SessionReducer: Sendable {
             .over
         }
         return SessionProgress(stage: stage, since: record.awaitsBackground ? record.leftovers.at : session.statusChangedAt,
-                               lastWork: record.lastWork, leftovers: record.leftovers)
+                               lastWork: record.lastWork, leftovers: record.leftovers, limit: record.limit)
     }
 
     /// Whether the session's main agent is still waiting on a call it asked about.
@@ -454,7 +457,11 @@ struct SessionReducer: Sendable {
                 record.finish(.idle, at: at)
             }
         case .apiError(let text):
+            // A limit says so in the signal right after this one.
+            record.limit = nil
             if isNews || record.session.status == .error { record.finish(.error, detail: text, at: at) }
+        case .usageLimit(let limit):
+            if record.session.status == .error { record.limit = limit }
         case .commandFinished(let name):
             guard let command = record.session.command, at > command.startedAt else { return }
             record.finishCommand(name, at: at)

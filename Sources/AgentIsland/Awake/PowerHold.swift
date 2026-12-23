@@ -16,9 +16,13 @@ final class PowerHold {
     /// would stop the reminders to the helper.
     private var activity: NSObjectProtocol?
 
-    init(onLidChange: @escaping @Sendable (PowerHelperLink.State) -> Void) {
-        link = PowerHelperLink(onChange: onLidChange)
+    init(onWakeSet: @escaping @Sendable (Date?) -> Void, onLidChange: @escaping @Sendable (PowerHelperLink.State) -> Void) {
+        link = PowerHelperLink(onWakeSet: onWakeSet, onChange: onLidChange)
     }
+
+    /// Has the lid helper wake the Mac at a time, or no longer.
+    func setWake(_ date: Date?) { link.setWake(date) }
+    func cancelWake() { link.cancelWake() }
 
     func set(_ new: Want?) {
         guard new != want else { return }

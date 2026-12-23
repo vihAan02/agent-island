@@ -64,7 +64,16 @@ enum SleepBlockers {
     /// The assertions that stop a Mac sleeping, as `pmset -g assertions` lists them.
     private static let kinds: Set<String> = ["PreventUserIdleSystemSleep", "PreventUserIdleDisplaySleep", "PreventSystemSleep", "NoIdleSleepAssertion", "NoDisplaySleepAssertion"]
 
+    #if DEBUG
+    /// Stands in for the real list in pictures.
+    @MainActor static var sample: [Blocker]?
+    #endif
+
+    @MainActor
     static func current() -> [Blocker] {
+        #if DEBUG
+        if let sample { return sample }
+        #endif
         var found: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&found) == kIOReturnSuccess,
               let processes = found?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return [] }

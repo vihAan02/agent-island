@@ -8,6 +8,10 @@ enum IslandPaths {
     static let claudeProjects = home + "/.claude/projects"
     static let claudeSettings = home + "/.claude/settings.json"
 
+    /// The Claude app's own settings.
+    static let claudeDesktopConfig = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true)[0]
+        + "/Claude/claude_desktop_config.json"
+
     static let codexDirectory: String = {
         let override = ProcessInfo.processInfo.environment["CODEX_HOME"] ?? ""
         return override.isEmpty ? home + "/.codex" : override

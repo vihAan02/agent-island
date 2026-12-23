@@ -69,6 +69,23 @@ struct PowerLinkTests {
         #expect(await helper.waits(3) { !helper.isHolding && states.last == .off })
     }
 
+    @Test("Has the Mac woken, says when that is settled, and takes it back")
+    func wake() async throws {
+        let helper = try Helper()
+        _ = await helper.waits(3) { FileManager.default.fileExists(atPath: helper.folder + "/sock") }
+        let wakes = Mutex<[Date?]>([])
+        let link = PowerHelperLink(path: helper.folder + "/sock", onWakeSet: { date in wakes.withLock { $0.append(date) } }) { _ in }
+        let soon = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 + 3600).rounded())
+        link.setWake(soon)
+        #expect(await helper.waits(3) { wakes.withLock { $0 } == [soon] })
+        link.setWake(Date() + 3)
+        #expect(await helper.waits(3) { wakes.withLock { $0 } == [soon, nil] }, "too near, so the helper says no")
+        link.setWake(soon)
+        #expect(await helper.waits(3) { wakes.withLock { $0 } == [soon, nil, soon] })
+        link.cancelWake()
+        #expect(wakes.withLock { $0 } == [soon, nil, soon, nil])
+    }
+
     @Test("Says so when the helper is not there")
     func missing() async throws {
         let states = States()

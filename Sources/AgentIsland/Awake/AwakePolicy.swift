@@ -16,10 +16,23 @@ struct AwakeSession: Codable, Equatable, Identifiable, Sendable {
     var startedAt: Date
     /// When its chat was first found to be gone.
     var goneSince: Date?
+    /// The Claude app's id for the chat, if that is where it is.
+    var chat: String?
+    /// The usage limit its chat ran into, and whether Claude carries on by itself after.
+    /// Kept, since the chat itself is forgotten long before the limit resets.
+    var limit: UsageLimit?
+    var carriesOn = false
 
     /// Each chat can have one, and there is one more that is about no chat.
     var id: String {
         if case .agent(let id) = end { id } else { "timer" }
+    }
+
+    /// Takes in how its chat is doing now.
+    mutating func note(_ progress: SessionProgress?, now: Date, carriesOn: (AwakeSession, UsageLimit) -> Bool) {
+        goneSince = progress == nil ? goneSince ?? now : nil
+        if let progress { limit = progress.limit }
+        self.carriesOn = limit.map { carriesOn(self, $0) } ?? false
     }
 }
 
@@ -54,6 +67,8 @@ struct AwakePolicy: Equatable, Sendable {
         /// Over, and to be switched off.
         var finished: Set<AwakeSession.ID> = []
         var pause: Pause?
+        /// When the Mac has to be awake again, if it sleeps through a usage limit.
+        var wakeAt: Date?
         /// When to ask again, if nothing happens before.
         var nextLook: Date?
 
@@ -64,6 +79,8 @@ struct AwakePolicy: Equatable, Sendable {
     var neededWait: TimeInterval = 1800
     var batteryFloor = 15
     var stopsInLowPowerMode = false
+    /// Let the Mac sleep while a usage limit lasts, if it can be woken for the reset.
+    var sleepsAtLimit = true
 
     /// How long a session must have been over to count as finished.
     static let settle: TimeInterval = 120
@@ -77,13 +94,24 @@ struct AwakePolicy: Equatable, Sendable {
     static let wakeupWindow: TimeInterval = 3600
     /// A repeating one can go off this late.
     static let wakeupDelay: TimeInterval = 900
+    /// How long before a limit resets the Mac is woken. In a terminal, Claude only carries
+    /// on by itself if the Mac was not asleep when the limit reset.
+    static let limitHeadStart: TimeInterval = 180
+    /// Less sleep than this is not worth it.
+    static let shortestNap: TimeInterval = 60
+    /// How long after the reset Claude has to carry on.
+    static let resumePatience: TimeInterval = 600
+    /// The helper can set a wake no more than 25 hours ahead.
+    static let longestSleep: TimeInterval = 24 * 3600
     /// Once stopped by the battery, it takes this much more charge to start again.
     static let batteryMargin = 5
 
     /// `wasPaused` is the last verdict's pause, so a battery on the edge does not flicker.
-    func verdict(on sessions: [AwakeSession], power: PowerReading, wasPaused: Pause? = nil, now: Date,
+    /// `wakeSet` is the wake the lid helper has said yes to: until it has, the Mac stays up.
+    func verdict(on sessions: [AwakeSession], power: PowerReading, wasPaused: Pause? = nil, wakeSet: Date? = nil, now: Date,
                  calendar: Calendar = .current, progress: (String) -> SessionProgress?) -> Verdict {
         var verdict = Verdict(), looks: [Date] = []
+        verdict.pause = pause(power, wasPaused: wasPaused)
         for session in sessions {
             let end: Date
             switch session.end {
@@ -92,7 +120,24 @@ struct AwakePolicy: Equatable, Sendable {
             case .date(let date):
                 end = date
             case .agent(let id):
-                guard let progress = progress(id) else {
+                let progress = progress(id)
+                if let limit = session.limit {
+                    switch wait(for: limit, of: session, isGone: progress == nil, wakeSet: wakeSet, now: now) {
+                    case .up(let until, let wakeAt):
+                        verdict.holding.insert(session.id)
+                        // A flat battery would only put it straight back to sleep.
+                        if verdict.pause == nil { verdict.wakeAt = [verdict.wakeAt, wakeAt].compactMap(\.self).min() }
+                        looks.append(until)
+                    case .asleep(let until, let wakeAt):
+                        verdict.resting.insert(session.id)
+                        verdict.wakeAt = [verdict.wakeAt, wakeAt].compactMap(\.self).min()
+                        looks.append(until)
+                    case .finished:
+                        verdict.finished.insert(session.id)
+                    }
+                    continue
+                }
+                guard let progress else {
                     end = max(session.goneSince ?? now, session.startedAt) + Self.settle
                     break
                 }
@@ -104,11 +149,8 @@ struct AwakePolicy: Equatable, Sendable {
                 case .needsUser:
                     // Other agents in it can still be at work while one of them asks.
                     let isBusy = progress.lastWork > progress.since
-                    let limit: Date = switch whenNeeded {
-                    case .stay: .distantFuture
-                    case .wait: max(progress.since, progress.lastWork, session.startedAt) + neededWait
-                    case .sleep: isBusy ? progress.lastWork + Self.settle : .distantPast
-                    }
+                    let limit = patience(since: max(progress.since, progress.lastWork, session.startedAt))
+                        ?? (isBusy ? progress.lastWork + Self.settle : .distantPast)
                     // It is not over, so it stays switched on for when the answer comes.
                     guard now < limit else {
                         verdict.resting.insert(session.id)
@@ -124,9 +166,42 @@ struct AwakePolicy: Equatable, Sendable {
                 verdict.finished.insert(session.id)
             }
         }
-        verdict.pause = pause(power, wasPaused: wasPaused)
         verdict.nextLook = looks.min()
         return verdict
+    }
+
+    /// How long to stay up for the user, or nil to not wait at all.
+    private func patience(since: Date) -> Date? {
+        switch whenNeeded {
+        case .stay: .distantFuture
+        case .wait: since + neededWait
+        case .sleep: nil
+        }
+    }
+
+    private enum LimitWait {
+        case up(until: Date, wakeAt: Date?)
+        case asleep(until: Date, wakeAt: Date?)
+        case finished
+    }
+
+    /// What to do about a session that a usage limit has stopped.
+    private func wait(for limit: UsageLimit, of session: AwakeSession, isGone: Bool, wakeSet: Date?, now: Date) -> LimitWait {
+        let giveUp = limit.resetsAt + Self.resumePatience
+        // Only the user can get it going again.
+        func untilUserComes(since: Date) -> LimitWait {
+            if isGone, now >= giveUp { return .finished }
+            let end = patience(since: since) ?? .distantPast
+            // Claude's own settings can still change, so look again now and then.
+            return now < end ? .up(until: min(end, now + 60), wakeAt: nil) : .asleep(until: now + 60, wakeAt: nil)
+        }
+        guard now < giveUp else { return untilUserComes(since: giveUp) }
+        guard session.carriesOn, limit.resetsAt.timeIntervalSince(now) < Self.longestSleep else {
+            return sleepsAtLimit ? .asleep(until: now + 60, wakeAt: nil) : untilUserComes(since: max(limit.hitAt, session.startedAt))
+        }
+        let wakeAt = limit.resetsAt - Self.limitHeadStart, bedtime = wakeAt - Self.shortestNap
+        guard sleepsAtLimit, now < bedtime else { return .up(until: giveUp, wakeAt: nil) }
+        return wakeSet == wakeAt ? .asleep(until: wakeAt, wakeAt: wakeAt) : .up(until: bedtime, wakeAt: wakeAt)
     }
 
     /// When a session whose turn has ended counts as finished, going by what it left behind.

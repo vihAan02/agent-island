@@ -1,6 +1,7 @@
 import Foundation
 
-/// The app's end of the power helper: asks it to keep the Mac awake with the lid closed.
+/// The app's end of the power helper: asks it to keep the Mac awake with the lid closed,
+/// and to wake it at a set time.
 ///
 /// The helper drops a hold it has not heard about for fifteen seconds. Each reminder goes
 /// by way of the main thread, so an app that hangs lets the Mac sleep too.
@@ -10,11 +11,20 @@ final class PowerHelperLink: @unchecked Sendable {
         case failed(String)
     }
 
-    static let socketPath = "/var/run/com.agentisland.power.sock"
+    static let socketPath = testSocket ?? "/var/run/com.agentisland.power.sock"
+    /// A helper running with `--dry-run`, for trying the app out against it.
+    static let testSocket: String? = {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["AGENT_ISLAND_POWER_SOCKET"]
+        #else
+        nil
+        #endif
+    }()
     private static let reminder: TimeInterval = 5
 
     private let path: String
     private let onChange: @Sendable (State) -> Void
+    private let onWakeSet: @Sendable (Date?) -> Void
     /// Each reminder starts here. The main queue, except in tests.
     private let pulse: DispatchQueue
     private let queue = DispatchQueue(label: "island.power", qos: .utility)
@@ -22,10 +32,15 @@ final class PowerHelperLink: @unchecked Sendable {
     private var isWanted = false
     private var timer: DispatchSourceTimer?
     private var state = State.off
+    private var wantedWake: Date?
+    /// The wake the helper has said yes to.
+    private var wakeSet: Date?
 
-    init(path: String = socketPath, pulse: DispatchQueue = .main, onChange: @escaping @Sendable (State) -> Void) {
+    init(path: String = socketPath, pulse: DispatchQueue = .main, onWakeSet: @escaping @Sendable (Date?) -> Void = { _ in },
+         onChange: @escaping @Sendable (State) -> Void) {
         self.path = path
         self.pulse = pulse
+        self.onWakeSet = onWakeSet
         self.onChange = onChange
     }
 
@@ -57,9 +72,39 @@ final class PowerHelperLink: @unchecked Sendable {
         }
     }
 
+    /// Has the Mac wake up at a time, or no longer.
+    func setWake(_ date: Date?) {
+        queue.async { [self] in
+            guard date != wantedWake else { return }
+            wantedWake = date
+            askForWake()
+            if !isWanted { disconnect() }
+        }
+    }
+
+    /// Takes back a wake nobody will be there for. Waits, since the app is about to quit.
+    func cancelWake() {
+        queue.sync {
+            guard wakeSet != nil else { return }
+            wantedWake = nil
+            askForWake()
+        }
+    }
+
+    private func askForWake() {
+        if fd < 0 { connect() }
+        let reply = ask(wantedWake.map { "wake \(Int($0.timeIntervalSince1970))" } ?? "cancel")
+        if reply == nil { disconnect() }
+        let new = reply == "ok" ? wantedWake : nil
+        guard new != wakeSet else { return }
+        wakeSet = new
+        onWakeSet(new)
+    }
+
     /// Asks for the hold, again or for the first time, connecting if need be.
     private func remind() {
         guard isWanted else { return }
+        if let wantedWake, wantedWake != wakeSet { askForWake() }
         if fd < 0 { connect() }
         guard fd >= 0 else { return set(.failed("The lid helper is not answering.")) }
         switch ask("hold") {
