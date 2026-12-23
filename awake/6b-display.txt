@@ -1,0 +1,12 @@
+# Keep the display on too: off
+  PreventUserIdleSystemSleep   held
+  PreventUserIdleDisplaySleep  not held
+
+# Keep the display on too: on
+  PreventUserIdleSystemSleep   held
+  PreventUserIdleDisplaySleep  held
+
+# The lid and the displays
+  the app says       lid open, no other display
+  the hardware says  AppleClamshellState = No
+  displays online    1
