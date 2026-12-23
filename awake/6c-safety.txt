@@ -1,0 +1,19 @@
+# As it comes: stop when hot
+  app:    Awake until 11:39 AM
+  macOS:  held awake
+
+# Heat limit at Normal, so this Mac counts as too hot
+  app:    Letting this Mac sleep: it is too hot
+  macOS:  free to sleep
+
+# Heat limit at Critically hot
+  app:    Awake until 11:39 AM
+  macOS:  held awake
+
+# Stop in Low Power Mode, with that mode off
+  app:    Awake until 11:39 AM
+  macOS:  held awake
+
+# Unit test
+✔ Test "Heat always lets go; Low Power Mode only when asked to" passed
+✔ Test run with 1 test in 1 suite passed
