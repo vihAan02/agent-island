@@ -67,6 +67,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
         </dict>
     </array>
     <!-- Asked for only by a trigger that needs it. -->
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>A trigger can keep this Mac awake while a Bluetooth device you choose is connected.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>A trigger can keep this Mac awake while one of your meetings is on. Your events are never saved or sent anywhere.</string>
 </dict>

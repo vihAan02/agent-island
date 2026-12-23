@@ -12,6 +12,7 @@ extension Condition.Kind {
                       .idle(.atMost, minutes: 10), .cpu(.atLeast, percent: 50), .sound, .capture, .focus]),
         ("Apps and Scripts", [.app(id: "", name: ""), .appInFront(id: "", name: ""), .program(name: ""), .folder(path: "", minutes: 5),
                               .signal(name: "", minutes: 5), .script(path: "", seconds: 30)]),
+        ("Devices", [.usb(Device(id: "", name: "")), .bluetooth(Device(id: "", name: "")), .audioOutput(Device(id: "", name: "")), .drive(Device(id: "", name: ""))]),
     ]
 
     var title: String {
@@ -34,6 +35,10 @@ extension Condition.Kind {
         case .folder: "Folder"
         case .signal: "Signal"
         case .script: "Script"
+        case .usb: "USB device"
+        case .bluetooth: "Bluetooth device"
+        case .audioOutput: "Sound output"
+        case .drive: "Drive"
         }
     }
 
@@ -48,6 +53,8 @@ extension Condition.Kind {
         case .appInFront: ("In front", "Not in front")
         case .program: ("Running", "Not running")
         case .folder: ("Changing", "Quiet")
+        case .usb, .bluetooth, .drive: ("Connected", "Not connected")
+        case .audioOutput: ("In use", "Not in use")
         default: ("On", "Off")
         }
     }
@@ -80,6 +87,8 @@ extension Condition {
         case .onBattery: choice
         case .app(_, let name), .appInFront(_, let name), .program(let name), .signal(let name, _):
             "\(name.isEmpty ? kind.title : name) \(choice.lowercased())"
+        case .usb(let device), .bluetooth(let device), .audioOutput(let device), .drive(let device):
+            "\(device.name.isEmpty ? kind.title : device.name) \(choice.lowercased())"
         case .folder(let path, _), .script(let path, _):
             "\(path.isEmpty ? kind.title : (path as NSString).lastPathComponent) \(choice.lowercased())"
         default: "\(kind.title) \(choice.lowercased())"
@@ -94,6 +103,7 @@ extension Condition {
         case .app(let id, _), .appInFront(let id, _): !id.isEmpty
         case .program(let name), .signal(let name, _): !name.trimmingCharacters(in: .whitespaces).isEmpty
         case .folder(let path, _), .script(let path, _): !path.isEmpty
+        case .usb(let device), .bluetooth(let device), .audioOutput(let device), .drive(let device): !device.id.isEmpty
         default: true
         }
     }

@@ -151,6 +151,7 @@ private struct RuleSection: View {
 private struct ConditionRow: View {
     @Binding var condition: Condition
     @State private var mayReadCalendar = Meetings.isAllowed
+    @State private var mayUseBluetooth = Devices.mayUseBluetooth
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -159,6 +160,12 @@ private struct ConditionRow: View {
                 HStack {
                     Text("Agent Island has to see your calendars for this.").font(.callout).foregroundStyle(.secondary)
                     Button("Allow\u{2026}") { Task { mayReadCalendar = await Meetings.ask() } }
+                }
+            }
+            if case .bluetooth = condition.kind, !mayUseBluetooth {
+                HStack {
+                    Text("Agent Island has to use Bluetooth for this.").font(.callout).foregroundStyle(.secondary)
+                    Button("Allow\u{2026}") { Task { mayUseBluetooth = await BluetoothPermission.ask() } }
                 }
             }
         }
@@ -207,6 +214,14 @@ private struct ConditionRow: View {
                 Stepper("run every \(seconds) s", value: Binding { seconds } set: { condition.kind = .script(path: path, seconds: $0) }, in: 10...3600, step: 10)
                 Text("It has to print on or off.").font(.callout).foregroundStyle(.secondary)
             }
+        case .usb(let device):
+            HStack { yesOrNo; DeviceChooser(device: device, none: "Nothing is plugged in") { Devices.usb() } choose: { condition.kind = .usb($0) } }
+        case .bluetooth(let device):
+            HStack { yesOrNo; DeviceChooser(device: device, none: "Nothing is paired") { Devices.bluetooth()?.paired ?? [] } choose: { condition.kind = .bluetooth($0) } }
+        case .audioOutput(let device):
+            HStack { yesOrNo; DeviceChooser(device: device, none: "No sound outputs") { Devices.audioOutputs() } choose: { condition.kind = .audioOutput($0) } }
+        case .drive(let device):
+            HStack { yesOrNo; DeviceChooser(device: device, none: "No other drives") { Devices.drives() } choose: { condition.kind = .drive($0) } }
         default:
             yesOrNo
         }
@@ -266,6 +281,26 @@ private struct AppChooser: View {
             }
         }
         .fixedSize()
+    }
+}
+
+/// The devices there are now. One that is away keeps its place, by name.
+private struct DeviceChooser: View {
+    let device: Device
+    let none: String
+    let all: () -> [Device]
+    let choose: (Device) -> Void
+    @State private var found: [Device] = []
+
+    var body: some View {
+        Menu(device.id.isEmpty ? "Choose\u{2026}" : device.name) {
+            if found.isEmpty { Text(none) }
+            ForEach(found) { device in Button(device.name) { choose(device) } }
+            Divider()
+            Button("Look Again") { found = all() }
+        }
+        .fixedSize()
+        .onAppear { found = all() }
     }
 }
 

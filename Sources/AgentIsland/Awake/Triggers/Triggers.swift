@@ -102,6 +102,10 @@ final class Triggers {
                 surroundings.apps = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
                 surroundings.appInFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             case .signals: surroundings.signals = signals
+            case .usb: surroundings.usb = Set(Devices.usb().map(\.id))
+            case .bluetooth: surroundings.bluetooth = Devices.bluetooth()?.connected
+            case .audioOutput: surroundings.audioOutput = Devices.audioOutput()?.id
+            case .drives: surroundings.drives = Set(Devices.drives().map(\.id))
             case .program(let name): surroundings.programs[name] = AwakeEnds.isRunning(process: name)
             case .folder(let path): surroundings.folders[path] = folders?.lastChange(in: path)
             case .script(let path, let seconds): surroundings.scripts[path] = scripts?.answer(of: path, every: Double(seconds), now: now)

@@ -112,6 +112,7 @@ enum DevTools {
         for (name, value) in Mirror(reflecting: now).children where name != "calendar" {
             print("\(name ?? ""): \(Mirror(reflecting: value).displayStyle == .optional ? Mirror(reflecting: value).children.first.map { "\($0.value)" } ?? "cannot tell" : "\(value)")")
         }
+        print("audioOutputName: \(Devices.audioOutput()?.name ?? "none")")
     }
 
     // MARK: - Probe
@@ -299,6 +300,7 @@ enum DevTools {
         for (name, conditions) in [
             ("editor", [Condition.Kind.schedule(days: Set(2...6), from: 9 * 60, to: 17 * 60), .battery(.atLeast, percent: 50), .meeting]),
             ("editor-apps", [.app(id: "com.apple.FinalCut", name: "Final Cut Pro"), .folder(path: "/Movies/Renders", minutes: 5), .signal(name: "build", minutes: 5)]),
+            ("editor-devices", [.usb(Device(id: "a", name: "Studio Interface")), .bluetooth(Device(id: "", name: "")), .audioOutput(Device(id: "a", name: "Living Room")), .drive(Device(id: "a", name: "Backup"))]),
         ] {
             let trigger = AwakeTrigger(name: "Work", rule: Rule(match: .any, conditions: conditions.map { Condition(kind: $0) }))
             let editor = NSWindow(contentViewController: NSHostingController(rootView: TriggerEditor(trigger: trigger, isNew: true) { _ in } remove: {}))

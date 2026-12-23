@@ -133,5 +133,9 @@ final class Meetings {
         return !event.isAllDay && event.status != .canceled && event.availability != .free && !declined
     }
 
-    static func ask() async -> Bool { (try? await EKEventStore().requestFullAccessToEvents()) == true }
+    static func ask() async -> Bool {
+        // Without the text that says why, macOS ends the app instead of asking.
+        guard Bundle.main.object(forInfoDictionaryKey: "NSCalendarsFullAccessUsageDescription") != nil else { return false }
+        return (try? await EKEventStore().requestFullAccessToEvents()) == true
+    }
 }
