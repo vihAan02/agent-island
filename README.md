@@ -215,7 +215,7 @@ hooks → agent-island-hook → socket ─┐
 - The circles sit in the menu bar strip and cover some menu items: up to 4 circles per side, next to the notch. On the left that means the frontmost app's own menus. Drag circles to the right, or set new ones to appear there, if they get in the way. Only the circles take clicks, so menu items between them still work.
 - A circle's side lasts as long as its session. A new session starts on the preferred side again.
 - Only one display is supported: the notch screen, or the main screen when there is no notch. Screen changes are handled but haven't been tested much.
-- CPU is about 0.1% or less when nothing is happening and about 1.4% while two agents work, in a release build on an M3 Pro.
+- CPU is about 0.1% or less when nothing is happening and roughly 1 to 3% while two agents work, in a release build on an M3 Pro.
 - Codex approval requests may not appear in rollout files. If a Codex circle never turns amber, add the Codex hooks.
 - Clicking a terminal session brings its terminal app forward but can't pick the exact tab.
 - The app is signed ad hoc, so macOS treats each rebuild as a new app: after `./scripts/bundle.sh`, turn Agent Island off and on again under Accessibility for pasting to keep working.
