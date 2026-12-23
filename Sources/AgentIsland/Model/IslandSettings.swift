@@ -39,6 +39,11 @@ final class IslandSettings {
     /// The charge, in percent, at which the Mac may sleep whatever else is going on.
     var awakeBatteryFloor: Int { didSet { save(awakeBatteryFloor, "awakeBatteryFloor") } }
     var awakeStopsInLowPower: Bool { didSet { save(awakeStopsInLowPower, "awakeStopsInLowPower") } }
+    /// Start the screen saver after this long, on a display that is kept on. 0 for never.
+    var awakeSaverAfter: TimeInterval { didSet { save(awakeSaverAfter, "awakeSaverAfter") } }
+    /// The apps it leaves alone, by bundle id, with their names.
+    var awakeSaverExceptions: [String: String] { didSet { save(awakeSaverExceptions, "awakeSaverExceptions") } }
+    var awakeDarkensLid: Bool { didSet { save(awakeDarkensLid, "awakeDarkensLid") } }
     var awakeAtLaunch: LaunchTimer { didSet { save(awakeAtLaunch.rawValue, "awakeAtLaunch") } }
     var awakeShowsTime: Bool { didSet { save(awakeShowsTime, "awakeShowsTime") } }
     // What ends a timer early. A session is only ever ended by its chat.
@@ -61,6 +66,9 @@ final class IslandSettings {
         awakeWithDisplayOn = defaults.object(forKey: "awakeWithDisplayOn") as? Bool ?? false
         awakeBatteryFloor = defaults.object(forKey: "awakeBatteryFloor") as? Int ?? 15
         awakeStopsInLowPower = defaults.object(forKey: "awakeStopsInLowPower") as? Bool ?? false
+        awakeSaverAfter = defaults.object(forKey: "awakeSaverAfter") as? Double ?? 0
+        awakeSaverExceptions = defaults.dictionary(forKey: "awakeSaverExceptions") as? [String: String] ?? [:]
+        awakeDarkensLid = defaults.object(forKey: "awakeDarkensLid") as? Bool ?? true
         awakeAtLaunch = defaults.string(forKey: "awakeAtLaunch").flatMap(LaunchTimer.init) ?? .off
         awakeShowsTime = defaults.object(forKey: "awakeShowsTime") as? Bool ?? false
         awakeEndsOnSleep = defaults.object(forKey: "awakeEndsOnSleep") as? Bool ?? true

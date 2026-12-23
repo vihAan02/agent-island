@@ -20,13 +20,14 @@ final class AwakeController {
     @ObservationIgnored private var wakeSet: Date?
     @ObservationIgnored private var hold: PowerHold?
     @ObservationIgnored private var limits: PowerLimits?
+    @ObservationIgnored private var lidWatch: LidWatch?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     private static let storageKey = "awakeSessions"
 
     // MARK: - Lifecycle
 
     /// Brings back the sessions switched on when the app last ran. `onChange` is called when
-    /// the battery, the heat, or a wake from sleep calls for another look.
+    /// the battery, the heat, the lid, or a wake from sleep calls for another look.
     func start(settings: IslandSettings, onChange: @escaping @MainActor @Sendable () -> Void) {
         if let data = UserDefaults.standard.data(forKey: Self.storageKey) {
             sessions = (try? JSONDecoder().decode([AwakeSession].self, from: data)) ?? []
@@ -37,6 +38,7 @@ final class AwakeController {
         // One still going from last time stays.
         if !isOn("timer"), let end = settings.awakeAtLaunch.end(from: Date()) { turnOn(end) }
         limits = PowerLimits(onChange: onChange)
+        lidWatch = LidWatch(onChange: onChange)
         hold = PowerHold { [weak self] date in
             Task { @MainActor in
                 self?.wakeSet = date
@@ -133,9 +135,13 @@ final class AwakeController {
             save()
         }
         if new != verdict { verdict = new }
+        let isDark = settings.awakeDarkensLid && lidWatch?.isDark == true
         hold?.set(new.isHolding ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
                                                  withLidClosed: settings.awakeWithLidClosed && PowerHelper.isInstalled,
-                                                 withDisplayOn: settings.awakeWithDisplayOn) : nil)
+                                                 withDisplayOn: settings.awakeWithDisplayOn && !isDark) : nil)
+        // A screen that may go off by itself needs no help with its screen saver.
+        let saverAfter = settings.awakeWithDisplayOn && settings.awakeSaverAfter > 0 ? settings.awakeSaverAfter : nil
+        hold?.setScreen(new.isHolding ? ScreenCare.Want(saverAfter: saverAfter, exceptions: Set(settings.awakeSaverExceptions.keys), isDark: isDark) : nil)
         // After the hold, which has to take over from the wake before it is forgotten.
         if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) }
         let timer = tellTimeLeft(settings.awakeShowsTime, now: now)
