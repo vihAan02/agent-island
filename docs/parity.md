@@ -96,11 +96,23 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Sound comes out of a chosen output | Tested |
 | A drive, disk image, or network drive is mounted | Tested with a disk image |
 
+## g. Triggers from the network
+
+| Feature | Status |
+|---|---|
+| On a Wi-Fi network | Built. Needs permission to know the location, which macOS puts the name under |
+| An IP address, the start of one, or a range | Tested |
+| A VPN is connected | Built. Reading that there is none is tested |
+| A DNS server | Tested |
+| Network traffic | Built. The reading is tested |
+| A connection to or from a port | Tested, for the user's own programs. macOS shows an app no others |
+| A remote session over SSH | Built |
+| A remote session over Screen Sharing | Missing. No public way to see one was found |
+
 ## Still to come
 
 | Group | Status |
 |---|---|
-| g. Triggers from the network | Missing |
 | h. Rules that combine triggers | Missing |
 | i. Automation: AppleScript, links, Shortcuts, signals, scripts | Missing |
 | j. While away: drives, screen lock, mouse | Missing |

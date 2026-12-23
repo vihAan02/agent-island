@@ -71,6 +71,19 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case bluetooth(Device)
         case audioOutput(Device)
         case drive(Device)
+        /// On a Wi-Fi network by this name.
+        case wifi(name: String)
+        /// This Mac has an address like this one: see `Network.matches`.
+        case address(String)
+        case vpn
+        /// Names are looked up at this address.
+        case nameServer(String)
+        /// In kilobytes a second, both ways together.
+        case traffic(Bound, kilobytes: Int)
+        /// One of the user's programs has a connection open, to that port or on it.
+        case port(Int, isLocal: Bool)
+        /// Someone is logged in over SSH.
+        case remoteLogin
     }
 
     var id = UUID()
@@ -102,6 +115,13 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case .bluetooth(let device): device.id.isEmpty ? nil : now.bluetooth?.contains(device.id)
         case .audioOutput(let device): device.id.isEmpty ? nil : now.audioOutput.map { $0 == device.id }
         case .drive(let device): device.id.isEmpty ? nil : now.drives?.contains(device.id)
+        case .wifi(let name): name.isEmpty ? nil : now.wifi.map { $0 == name }
+        case .address(let pattern): now.addresses.map { $0.contains { Network.matches($0, pattern) } }
+        case .vpn: now.hasVPN
+        case .nameServer(let address): now.nameServers.map { $0.contains { Network.matches($0, address) } }
+        case .traffic(let bound, let kilobytes): now.traffic.map { bound.holds($0, Double(kilobytes)) }
+        case .port(let port, let isLocal): now.connections.map { $0.contains { (isLocal ? $0.localPort : $0.remotePort) == port } }
+        case .remoteLogin: now.hasRemoteLogin
         }
         return holds.map { $0 != isNot }
     }
@@ -124,6 +144,12 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case .bluetooth: .bluetooth
         case .audioOutput: .audioOutput
         case .drive: .drives
+        case .wifi: .wifi
+        case .address, .vpn: .addresses
+        case .nameServer: .nameServers
+        case .traffic: .traffic
+        case .port: .connections
+        case .remoteLogin: .logins
         case .script(let path, let seconds): path.isEmpty ? nil : .script(path, seconds: seconds)
         }
     }
@@ -179,12 +205,22 @@ struct Surroundings: Equatable, Sendable {
     var bluetooth: Set<String>?
     var audioOutput: String?
     var drives: Set<String>?
+    /// Empty when there is none.
+    var wifi: String?
+    var addresses: [String]?
+    var hasVPN: Bool?
+    var nameServers: [String]?
+    /// Kilobytes a second, over about the last minute.
+    var traffic: Double?
+    var connections: Set<Network.Connection>?
+    var hasRemoteLogin: Bool?
 }
 
 enum Sensor: Hashable, Sendable {
-    case calendar, displays, idle, cpu, capture, focus, apps, signals, usb, bluetooth, audioOutput, drives
+    case calendar, displays, idle, cpu, capture, focus, apps, signals, usb, bluetooth, audioOutput, drives, wifi, addresses, nameServers, traffic, connections, logins
     case program(String), folder(String), script(String, seconds: Int)
 
     /// The ones that are about the Mac as a whole.
-    static let general: Set<Sensor> = [.calendar, .displays, .idle, .cpu, .capture, .focus, .apps, .signals, .usb, .bluetooth, .audioOutput, .drives]
+    static let general: Set<Sensor> = [.calendar, .displays, .idle, .cpu, .capture, .focus, .apps, .signals, .usb, .bluetooth, .audioOutput, .drives,
+                                       .wifi, .addresses, .nameServers, .traffic, .connections, .logins]
 }

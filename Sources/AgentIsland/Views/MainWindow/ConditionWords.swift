@@ -13,6 +13,7 @@ extension Condition.Kind {
         ("Apps and Scripts", [.app(id: "", name: ""), .appInFront(id: "", name: ""), .program(name: ""), .folder(path: "", minutes: 5),
                               .signal(name: "", minutes: 5), .script(path: "", seconds: 30)]),
         ("Devices", [.usb(Device(id: "", name: "")), .bluetooth(Device(id: "", name: "")), .audioOutput(Device(id: "", name: "")), .drive(Device(id: "", name: ""))]),
+        ("Network", [.wifi(name: ""), .address(""), .vpn, .nameServer(""), .traffic(.atLeast, kilobytes: 500), .port(443, isLocal: false), .remoteLogin]),
     ]
 
     var title: String {
@@ -39,6 +40,13 @@ extension Condition.Kind {
         case .bluetooth: "Bluetooth device"
         case .audioOutput: "Sound output"
         case .drive: "Drive"
+        case .wifi: "Wi-Fi network"
+        case .address: "IP address"
+        case .vpn: "VPN"
+        case .nameServer: "DNS server"
+        case .traffic: "Network traffic"
+        case .port: "Connection"
+        case .remoteLogin: "Remote login (SSH)"
         }
     }
 
@@ -55,6 +63,9 @@ extension Condition.Kind {
         case .folder: ("Changing", "Quiet")
         case .usb, .bluetooth, .drive: ("Connected", "Not connected")
         case .audioOutput: ("In use", "Not in use")
+        case .wifi: ("Connected to", "Not connected to")
+        case .address, .nameServer: ("Is", "Is not")
+        case .port: ("Open", "Not open")
         default: ("On", "Off")
         }
     }
@@ -87,6 +98,10 @@ extension Condition {
         case .onBattery: choice
         case .app(_, let name), .appInFront(_, let name), .program(let name), .signal(let name, _):
             "\(name.isEmpty ? kind.title : name) \(choice.lowercased())"
+        case .wifi(let name): "\(choice) \(name.isEmpty ? "a Wi-Fi network" : name)"
+        case .address(let text), .nameServer(let text): "\(kind.title) \(choice.lowercased()) \(text)"
+        case .traffic(let bound, let kilobytes): "Network traffic \(bound.label) \(kilobytes) KB/s"
+        case .port(let port, let isLocal): "Connection \(isLocal ? "on" : "to") port \(port) \(choice.lowercased())"
         case .usb(let device), .bluetooth(let device), .audioOutput(let device), .drive(let device):
             "\(device.name.isEmpty ? kind.title : device.name) \(choice.lowercased())"
         case .folder(let path, _), .script(let path, _):
@@ -102,6 +117,8 @@ extension Condition {
         switch kind {
         case .app(let id, _), .appInFront(let id, _): !id.isEmpty
         case .program(let name), .signal(let name, _): !name.trimmingCharacters(in: .whitespaces).isEmpty
+        case .wifi(let name): !name.isEmpty
+        case .address(let text), .nameServer(let text): !text.trimmingCharacters(in: .whitespaces).isEmpty
         case .folder(let path, _), .script(let path, _): !path.isEmpty
         case .usb(let device), .bluetooth(let device), .audioOutput(let device), .drive(let device): !device.id.isEmpty
         default: true

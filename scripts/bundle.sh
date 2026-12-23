@@ -67,6 +67,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
         </dict>
     </array>
     <!-- Asked for only by a trigger that needs it. -->
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>macOS only tells an app the name of your Wi-Fi network if it may know your location. A trigger you set up uses the name, and nothing else.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>A trigger can keep this Mac awake while a Bluetooth device you choose is connected.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>

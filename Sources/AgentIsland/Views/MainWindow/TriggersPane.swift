@@ -152,6 +152,7 @@ private struct ConditionRow: View {
     @Binding var condition: Condition
     @State private var mayReadCalendar = Meetings.isAllowed
     @State private var mayUseBluetooth = Devices.mayUseBluetooth
+    @State private var mayReadWiFi = Network.mayReadWiFi
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -160,6 +161,12 @@ private struct ConditionRow: View {
                 HStack {
                     Text("Agent Island has to see your calendars for this.").font(.callout).foregroundStyle(.secondary)
                     Button("Allow\u{2026}") { Task { mayReadCalendar = await Meetings.ask() } }
+                }
+            }
+            if case .wifi = condition.kind, !mayReadWiFi {
+                HStack {
+                    Text("macOS wants Agent Island to have your location for this.").font(.callout).foregroundStyle(.secondary)
+                    Button("Allow\u{2026}") { Task { mayReadWiFi = await LocationPermission.ask() } }
                 }
             }
             if case .bluetooth = condition.kind, !mayUseBluetooth {
@@ -222,6 +229,34 @@ private struct ConditionRow: View {
             HStack { yesOrNo; DeviceChooser(device: device, none: "No sound outputs") { Devices.audioOutputs() } choose: { condition.kind = .audioOutput($0) } }
         case .drive(let device):
             HStack { yesOrNo; DeviceChooser(device: device, none: "No other drives") { Devices.drives() } choose: { condition.kind = .drive($0) } }
+        case .wifi(let name):
+            HStack {
+                yesOrNo
+                field("Home", name) { .wifi(name: $0) }
+                Button("This One") { if let now = Network.wifi(), !now.isEmpty { condition.kind = .wifi(name: now) } }.disabled(!mayReadWiFi)
+            }
+        case .address(let text):
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack { yesOrNo; field("192.168.1.", text) { .address($0) } }
+                Text("A whole address, the start of one, or a range such as 10.0.0.0/8.").font(.callout).foregroundStyle(.secondary)
+            }
+        case .nameServer(let text):
+            HStack { yesOrNo; field("1.1.1.1", text) { .nameServer($0) } }
+        case .traffic(let bound, let kilobytes):
+            number(bound, kilobytes, 10...100_000, step: kilobytes < 1000 ? 10 : 500, unit: " KB/s") { .traffic($0, kilobytes: $1) }
+        case .port(let port, let isLocal):
+            HStack {
+                yesOrNo
+                Picker("Side", selection: Binding { isLocal } set: { condition.kind = .port(port, isLocal: $0) }) {
+                    Text("to port").tag(false)
+                    Text("on this Mac's port").tag(true)
+                }
+                .labelsHidden()
+                .fixedSize()
+                TextField("Port", value: Binding { port } set: { condition.kind = .port(min(max($0, 1), 65535), isLocal: isLocal) }, format: .number.grouping(.never))
+                    .labelsHidden()
+                    .frame(width: 64)
+            }
         default:
             yesOrNo
         }

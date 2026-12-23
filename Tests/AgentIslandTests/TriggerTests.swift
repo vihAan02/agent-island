@@ -84,6 +84,14 @@ struct TriggerRuleTests {
             (.bluetooth(Device(id: "a", name: "A")), { $0.bluetooth = ["a"] }, { $0.bluetooth = [] }),
             (.audioOutput(Device(id: "a", name: "A")), { $0.audioOutput = "a" }, { $0.audioOutput = "b" }),
             (.drive(Device(id: "a", name: "A")), { $0.drives = ["a", "b"] }, { $0.drives = [] }),
+            (.wifi(name: "Home"), { $0.wifi = "Home" }, { $0.wifi = "" }),
+            (.address("10.0.0.0/8"), { $0.addresses = ["192.168.1.2", "10.1.2.3"] }, { $0.addresses = ["192.168.1.2"] }),
+            (.vpn, { $0.hasVPN = true }, { $0.hasVPN = false }),
+            (.nameServer("1.1.1.1"), { $0.nameServers = ["9.9.9.9", "1.1.1.1"] }, { $0.nameServers = [] }),
+            (.traffic(.atLeast, kilobytes: 500), { $0.traffic = 500 }, { $0.traffic = 499 }),
+            (.port(22, isLocal: false), { $0.connections = [.init(localPort: 5, remotePort: 22)] }, { $0.connections = [.init(localPort: 22, remotePort: 5)] }),
+            (.port(22, isLocal: true), { $0.connections = [.init(localPort: 22, remotePort: 5)] }, { $0.connections = [.init(localPort: 5, remotePort: 22)] }),
+            (.remoteLogin, { $0.hasRemoteLogin = true }, { $0.hasRemoteLogin = false }),
         ]
         for (kind, yes, no) in cases {
             #expect(Self.holds(kind, yes) == true && Self.holds(kind, no) == false, "\(kind)")
@@ -97,7 +105,8 @@ struct TriggerRuleTests {
                      .cpu(.atMost, percent: 100), .sound, .capture, .focus,
                      .app(id: "a", name: "A"), .appInFront(id: "a", name: "A"), .program(name: "p"), .folder(path: "/a", minutes: 5),
                      .signal(name: "build", minutes: 5), .script(path: "/s", seconds: 30), .usb(Device(id: "a", name: "A")),
-                     .bluetooth(Device(id: "a", name: "A")), .audioOutput(Device(id: "a", name: "A")), .drive(Device(id: "a", name: "A"))] {
+                     .bluetooth(Device(id: "a", name: "A")), .audioOutput(Device(id: "a", name: "A")), .drive(Device(id: "a", name: "A")),
+                     .wifi(name: "Home"), .address("10.0.0.1"), .vpn, .nameServer("1.1.1.1"), .traffic(.atMost, kilobytes: 9), .port(22, isLocal: true), .remoteLogin] {
             #expect(Self.holds(kind) == nil && Self.holds(kind, isNot: true) == nil, "\(kind)")
         }
     }
