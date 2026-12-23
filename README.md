@@ -1,15 +1,18 @@
 # Agent Island
 
-A native macOS app that shows every active **Claude Code** session and **Codex** thread as a small circle beside the MacBook notch. By default the circles line up to the left of the notch. When an agent starts working, a circle slides out of the notch like liquid pulling off the bezel. The circle shows Claude's mascot Clawd or the Codex pet at work, with a ring that lights up when the agent needs you. When the session ends, the circle slides back in.
+A native macOS app that shows every active **Claude Code** session and **Codex** thread as a small circle beside the MacBook notch. By default the circles line up to the left of the notch. When an agent starts working, a circle slides out of the notch like liquid pulling off the bezel. Once it is in place, its edges are rigid again, and so are the notch's: liquid only joins two shapes while one of them starts, stops, or is dragged up against the other. The circle shows Claude's mascot Clawd or the Codex pet at work, with a ring that lights up when the agent needs you. When the session ends, the circle slides back in.
 
 | Status | Ring | Mascot |
 |---|---|---|
 | working | brand color (Claude coral, Codex blue) plus the effort light; purple at ultra effort | Clawd looks around; the pet types on its laptop |
-| question: a permission prompt, AskUserQuestion, an approval, or request_user_input | amber, breathing slowly | Clawd raises its arms with a "?"; the pet waits |
+| question: a permission prompt, AskUserQuestion, an MCP server's question, an approval, or request_user_input | amber, breathing slowly | Clawd raises its arms with a "?"; the pet waits |
 | plan: plan mode, or a plan ready for review | violet | Clawd scans slowly; the pet reviews |
 | error: StopFailure, a stream error, or a failed tool call | red. A failed tool call only flashes. | Clawd shakes; the pet plays its failed animation |
 | complete | green sweep, then dims | Clawd jumps; the pet jumps, then idles |
 | running a slash command: `/compact`, or any command you type | white, blinking | the circle turns into a white spinner |
+
+- **Interrupting** an agent ends its turn quietly: the ring dims, and nothing turns green or red.
+- **Work left in the background.** While a subagent or a workflow is still running after a turn, the circle keeps working. A shell left running, such as a dev server, only adds "1 task still running" to a finished card.
 
 **Slash commands.** While Claude runs a command you typed, the whole circle becomes a white spinner: eight spokes lit one after another inside a blinking ring.
 - `/compact` spins until compacting is done, then lands green. Claude compacting on its own when the context fills up spins too, then goes back to work.
@@ -25,7 +28,7 @@ A native macOS app that shows every active **Claude Code** session and **Codex**
 Hovering over a circle makes it swell slightly; nothing else happens until you click.
 - **Click a circle** and it pours down into a card. The card shows the repo and branch, the chat title, and what the agent is doing right now: its last tool call, such as `Edit(IslandModel.swift)` or `Run(npm test)`.
 - The card also shows a quick diff of the session's folder (`+128 −14 3 files`) and the agent's mode:
-  - For Claude: Default, Accept edits, Auto, Plan, or Bypass.
+  - For Claude: Manual, Accept edits, Auto, Plan, Don't ask, or Bypass.
   - For Codex: Read only, Auto, Full access, or Plan.
 - The diff counts uncommitted changes against the last commit, including new files. Git runs with the repository's hooks, fsmonitor, and diff drivers disabled, and never takes the index lock.
 - **Click the card**, or **Open ↗**, to open that chat: the exact chat in the Claude app, or the thread in Codex.
@@ -33,7 +36,7 @@ Hovering over a circle makes it swell slightly; nothing else happens until you c
 
 **The drop-down.** The chevron at the bottom right of the card drops it down to show more. A card whose agent is waiting on you opens this way on its own, and its chevron carries an amber dot.
 - **Answer Claude's questions.** When Claude asks with AskUserQuestion, the card shows the questions and their options. A single question is answered as soon as you click an option. With several questions, or several answers allowed, pick them and press **Send answers**. You can also type your own answer in the field.
-- **Review a plan.** When Claude finishes a plan, the card shows it. **Approve** lets Claude go ahead in the mode it planned from. **Approve, auto-accept edits** switches to accept-edits as it goes. To ask for changes, type them in the field and press Return; Claude stays in plan mode.
+- **Review a plan.** When Claude finishes a plan, the card shows it. **Approve** lets Claude go ahead in the mode it planned from. In a terminal session, **Approve, auto-accept edits** also switches to accept-edits; the Claude app ignores a mode set this way, so it isn't offered there. To ask for changes, type them in the field and press Return; Claude stays in plan mode.
   - Claude's own dialog stays up the whole time. Whichever you answer first wins, and the other one goes away.
 - **See what it did.** A timeline shows what you asked, what the agent said, each tool it ran, and anything that failed, newest at the bottom. It works for Codex threads too.
 - **Send the next message.** Type in the field and press Return.
@@ -118,7 +121,7 @@ Agent Island keeps to the menu bar. Its window stays hidden until you ask for it
 The window has three pages:
 - **Agents** lists every live session: its mascot and status ring, repo and branch, what it is doing, and its effort level.
   - Double-click a row or press **Open** to jump to the chat.
-  - **×** hides a circle until that agent has something new.
+  - **×** hides a circle until you next send that agent a message.
 - **Island** holds the settings:
   - **Watch Claude Code** and **Watch Codex** turn each agent on or off. The change is immediate: switching an agent off sends its circles back into the notch.
   - **New circles appear** on the left of the notch (the default) or the right.
@@ -136,7 +139,7 @@ The app finds sessions without hooks, but hooks make it precise. Without hooks, 
 
 - **Claude Code.** **Add Hooks** on the window's Hooks page, *Add Claude Hooks* in the menu, or `AgentIsland --install-hooks` adds entries to `~/.claude/settings.json`.
   - Almost every entry runs `agent-island-hook claude` with `async: true`, so it never blocks a turn and never prints anything that could affect a permission decision.
-  - The events covered are SessionStart, UserPromptSubmit, UserPromptExpansion, PreToolUse (for AskUserQuestion and ExitPlanMode only), PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop, StopFailure, SessionEnd, PreCompact, and PostCompact.
+  - The events covered are SessionStart, UserPromptSubmit, UserPromptExpansion, PreToolUse (for AskUserQuestion and ExitPlanMode only), PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Elicitation, ElicitationResult, Stop, StopFailure, SessionEnd, PreCompact, and PostCompact.
   - Two entries run `agent-island-hook claude --reply` and wait, so the card can answer:
     - **PermissionRequest for AskUserQuestion and ExitPlanMode.** Claude Code shows its own dialog at the same moment, and the first answer wins. The helper prints a decision only when you answer on the card.
     - **Stop**, with `asyncRewake`. It waits in the background after each turn, so it never holds a turn up. A message typed on the card makes it exit with status 2, which is what wakes the session.
@@ -166,46 +169,53 @@ The helper sends each hook's input to the app over a Unix socket at `~/Library/A
 
 None of the art is copied into this repository.
 - **Clawd** is redrawn from the block characters the Claude Code CLI uses to draw it.
-- **Codex pets** are read at runtime from the installed ChatGPT.app (its `app.asar`), or from your own hatched pets in `~/.codex/pets/`. The extracted sheets are cached in `~/Library/Caches/AgentIsland`.
+- **Codex pets** are read at runtime from the installed ChatGPT.app (its `webview.asar`, or `app.asar` in older versions), or from your own hatched pets in `~/.codex/pets/`. The frames the island uses are cached, shrunk to size, in `~/Library/Caches/AgentIsland`.
 - Without ChatGPT.app, Codex circles fall back to a plain placeholder.
 
-## Developer flags
+## Developing
 
-Run these on the binary inside the bundle: `build/AgentIsland.app/Contents/MacOS/AgentIsland <flag>`.
+```bash
+swift build && swift test
+APP=/tmp/AgentIsland.app ./scripts/bundle.sh debug   # a debug copy, away from the real one
+./scripts/simulate.sh        # with the app running: walks a fake Claude session and
+                             # Codex thread through every status
+./scripts/simulate.sh ask    # leaves a question, then a plan, waiting for you to answer
+                             # on the card, and prints what Claude would have received
+```
+
+`simulate.sh` pipes hook payloads through the real helper binary.
+
+The app's binary takes these flags. All but the last pair are in debug builds only:
 
 | Flag | What it does |
 |---|---|
 | `--demo` | Fake sessions that cycle through every status and effort level |
-| `--render <dir>` | Draws the island, and each page of the window, into PNG files offscreen, then exits |
-| `--probe [seconds]` | Prints the notch geometry and what the watchers find, then exits (default 6 seconds) |
-| `--diagnose` | Logs rebuild and render rates per second to stderr |
+| `--render <dir>` | Photographs the island in every state, and each page of the window, into PNG files, then exits |
+| `--probe [seconds]` | Prints the notch geometry and what the watchers find, whenever that changes, then exits (default 6 seconds) |
 | `--install-hooks` / `--uninstall-hooks` | Adds or removes the Claude hooks, then exits |
 
-Only one copy of the app runs at a time. Quit the menu bar copy before running these flags.
+Only one copy of the app runs at a time, so quit the menu bar copy before `--demo`. To run without touching your own setup, set `CFFIXED_USER_HOME` to an empty folder. You can override any preference for one run, for example `--probe 30 -visibility popThenTuck -tuckAfter 3`.
 
-```bash
-swift build && swift test
-./scripts/simulate.sh            # with the app running: walks a fake Claude
-                                 # session and Codex thread through every status,
-                                 # and the Claude one through /compact and /review
-./scripts/simulate.sh ask        # leaves a question, then a plan, waiting for you
-                                 # to answer on the card, and prints what Claude
-                                 # would have received
+### How it fits together
+
+```
+hooks → agent-island-hook → socket ─┐
+~/.claude and ~/.codex files ───────┴→ IslandModel → SessionReducer → IslandLayout → IslandView
 ```
 
-`simulate.sh` pipes hook payloads through the real helper binary. To check the result without looking at the screen, run `AgentIsland --probe 45 &` first; the probe prints each status change. You can override any preference for one run from the command line, for example `--probe 30 -visibility popThenTuck -tuckAfter 3`.
-
-The code is split into three parts:
-- `IslandCore` has no UI and holds the event reducer, watchers, parsers, and sprite decoding. All tests live here.
-- `AgentIsland` is the app: the island panel, the main window, the model, and the drawing. The app icon is `Resources/AppIcon.icns`.
-- `agent-island-hook` is the hook helper. It uses Darwin only, with no Foundation, so it starts fast.
+- **`Ingest`** turns hook payloads, Claude's registry and transcripts, and Codex rollouts into `AgentEvent`s. It waits on file events rather than polling, with a slow check twice a minute in case one is missed.
+- **`SessionReducer`** is the only place that decides what a session's status is. It is a plain value with no clock of its own, so every rule in it has a test.
+- **`IslandModel`** owns the reducer, who sits where, and the pointer. Everything that moves is a `SpringMotion`, solved in closed form, so it can change course without a jump. The springs and the liquid are fitted to frame-by-frame recordings of a real Dynamic Island, and the tests hold them to it.
+- **`IslandView`** draws from one display link: 60 frames a second while something moves, 30 while a mascot works, and none at rest. The liquid and the card are SwiftUI, and each circle is a few Core Animation layers.
+- **`NotchGeometry`** takes the notch's place and size from macOS. Its corners and flares follow the outline macOS uses for a MacBook Pro.
+- **`agent-island-hook`** is the helper. It uses Darwin only, with no Foundation, so it starts fast.
 
 ## Known limits
 
 - The circles sit in the menu bar strip and cover some menu items: up to 4 circles per side, next to the notch. On the left that means the frontmost app's own menus. Drag circles to the right, or set new ones to appear there, if they get in the way. Only the circles take clicks, so menu items between them still work.
 - A circle's side lasts as long as its session. A new session starts on the preferred side again.
 - Only one display is supported: the notch screen, or the main screen when there is no notch. Screen changes are handled but haven't been tested much.
-- CPU is about 0.1% when nothing is happening and about 3.5–4% while an agent works, in a release build.
+- CPU is about 0.1% or less when nothing is happening and about 1.4% while two agents work, in a release build on an M3 Pro.
 - Codex approval requests may not appear in rollout files. If a Codex circle never turns amber, add the Codex hooks.
 - Clicking a terminal session brings its terminal app forward but can't pick the exact tab.
 - The app is signed ad hoc, so macOS treats each rebuild as a new app: after `./scripts/bundle.sh`, turn Agent Island off and on again under Accessibility for pasting to keep working.
