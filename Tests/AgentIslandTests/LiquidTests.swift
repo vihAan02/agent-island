@@ -96,6 +96,22 @@ struct LiquidTests {
         #expect(added > 20, "there is a neck at all")
     }
 
+    /// How thick the neck of a real Dynamic Island was, as a share of its round circle, with
+    /// the circle this far out. Read off the same recording as the springs in `MotionTests`.
+    @Test("The neck thins as the Dynamic Island's does, and snaps as the circle arrives",
+          arguments: [(0.88, 0.73), (0.91, 0.64), (0.93, 0.55), (0.945, 0.44), (0.96, 0.33), (0.975, 0.18), (0.99, 0), (1, 0)])
+    func neckThinsAsRecorded(progress: Double, share: Double) throws {
+        let from = geometry.slotOrigin(side: .left), to = geometry.slotCenter(side: .left, rank: 0)
+        let circle = CircleLayout(session: AgentSession(id: "s", kind: .claude, now: start), side: .left, rank: 0,
+                                  center: CGPoint(x: from.x + (to.x - from.x) * progress, y: from.y),
+                                  diameter: geometry.circleDiameter, progress: progress, swell: 1)
+        let picture = try pixels(LiquidShape(geometry: geometry, circles: [circle], card: nil))
+        // The thinnest black between the middle of the circle and the notch.
+        let columns = Int(circle.center.x * 2)..<Int(geometry.notchRect.minX * 2)
+        let thinnest = columns.map { x in (16..<picture.height).count { picture.alpha(x, $0) > 127 } }.min() ?? 0
+        #expect(abs(Double(thinnest) / 2 / circle.diameter - share) < 0.15, "\(Double(thinnest) / 2) points")
+    }
+
     private struct Pixels {
         var width: Int, height: Int, bytes: [UInt8]
         func alpha(_ x: Int, _ y: Int) -> Int { Int(bytes[(y * width + x) * 4 + 3]) }

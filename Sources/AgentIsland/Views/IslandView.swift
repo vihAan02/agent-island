@@ -15,17 +15,13 @@ struct IslandContent: View, @MainActor Equatable {
             if let card, let session = model.sessionOnCard(card.id) {
                 ExpandedCard(model: model, session: session, details: card.details)
                     .frame(width: card.full.width, height: card.full.height, alignment: .topLeading)
-                    .clipped()
-                    // Words never show outside the liquid, even mid-pour.
-                    .mask(alignment: .topLeading) {
-                        RoundedRectangle(cornerRadius: card.cornerRadius, style: .continuous)
-                            .frame(width: card.visible.width, height: card.visible.height)
-                            .offset(x: card.visible.minX - card.full.minX, y: card.visible.minY - card.full.minY)
-                    }
-                    // And they arrive once the liquid has nearly finished pouring.
-                    .opacity(smoothstep(card.openness, from: 0.92, to: 0.99))
+                    .clipShape(RoundedRectangle(cornerRadius: card.cornerRadius, style: .continuous))
+                    // The words grow with the card, so they always fit inside it.
+                    .scaleEffect(min(card.visible.width / card.full.width, card.visible.height / card.full.height), anchor: .top)
+                    .blur(radius: 6 * (1 - card.clarity))
+                    .opacity(card.clarity)
                     .allowsHitTesting(card.openness > 0.9)
-                    .offset(x: card.full.minX, y: card.full.minY)
+                    .offset(x: card.visible.midX - card.full.width / 2, y: card.visible.minY)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -125,6 +121,9 @@ final class IslandView: NSView {
                            clock: IslandClock.seconds(at: now), now: now)
             drawing.layer.position = layout.center
             drawing.layer.transform = CATransform3DMakeScale(layout.contentScale, layout.contentScale, 1)
+            // Out of focus is few pixels, smoothed over.
+            drawing.layer.shouldRasterize = layout.contentFocus < 1
+            drawing.layer.rasterizationScale = scale * (0.2 + 0.8 * layout.contentFocus)
             // The one being dragged passes over the others.
             drawing.layer.zPosition = model.press?.id == layout.id ? 10 : 0
         }

@@ -275,7 +275,7 @@ final class IslandModel {
     func setDetailsOpen(_ open: Bool, animated: Bool = true, now: Date = Date()) {
         detailsOpen = open
         if animated {
-            detailsOpenness.retarget(to: open ? 1 : 0, at: now, tuning: .details)
+            detailsOpenness.retarget(to: open ? 1 : 0, at: now, tuning: open ? .cardOpen : .cardClose)
         } else {
             detailsOpenness = SpringMotion(at: open ? 1 : 0, now: now)
         }

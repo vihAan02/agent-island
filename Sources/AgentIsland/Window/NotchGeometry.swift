@@ -8,10 +8,8 @@ import SwiftUI
 struct NotchGeometry: Equatable {
     /// How many circles fit on one side before they cover too many menu items.
     static let maximumPerSide = 4
-    /// Wide enough that a settled circle reads as separate from the notch, given how
-    /// far the liquid blurs.
-    private static let gap: CGFloat = 12
-    private static let spacing: CGFloat = 8
+    /// Between two circles, and between the first one and the notch.
+    private static let gap: CGFloat = 8
 
     /// The window at its tallest, with a card dropped down, in screen coordinates.
     var panelFrame: CGRect
@@ -23,7 +21,7 @@ struct NotchGeometry: Equatable {
     ///   - notch: The notch from its left edge, measured on the screen.
     init(screen: CGRect, notch: CGRect, hasRealNotch: Bool) {
         // The window hugs the island: the notch plus room for the circles on each side.
-        let extent = Self.gap + CGFloat(Self.maximumPerSide) * (Self.circleDiameter(notch.height) + Self.spacing) + 16
+        let extent = CGFloat(Self.maximumPerSide) * (Self.circleDiameter(notch.height) + Self.gap) + 28
         let width = min(screen.width, (notch.width + extent * 2).rounded(.up))
         // Windows only sit on whole points, and a notch can start between two.
         let x = min(max(0, notch.minX - extent), screen.width - width).rounded(.down)
@@ -82,7 +80,7 @@ struct NotchGeometry: Equatable {
 
     /// The centre of the circle `rank` places out from the notch on one side.
     func slotCenter(side: IslandSide, rank: Int) -> CGPoint {
-        let offset = Self.gap + circleDiameter / 2 + CGFloat(rank) * (circleDiameter + Self.spacing)
+        let offset = Self.gap + circleDiameter / 2 + CGFloat(rank) * (circleDiameter + Self.gap)
         return CGPoint(x: side == .right ? notchRect.maxX + offset : notchRect.minX - offset, y: notchRect.midY)
     }
 
@@ -99,6 +97,6 @@ struct NotchGeometry: Equatable {
     /// 0 is the first place, 1 the second, negative is inside the notch.
     func fractionalRank(for x: CGFloat, side: IslandSide) -> CGFloat {
         let distance = side == .right ? x - notchRect.maxX : notchRect.minX - x
-        return (distance - Self.gap - circleDiameter / 2) / (circleDiameter + Self.spacing)
+        return (distance - Self.gap - circleDiameter / 2) / (circleDiameter + Self.gap)
     }
 }
