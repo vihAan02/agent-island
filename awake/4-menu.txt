@@ -1,0 +1,38 @@
+  3 sessions · 2 working · 1 waiting for you  (dimmed)
+  Open Agent Island…
+----
+  Awake for Choose a model  (dimmed)
+  Keep the Lid Open, or Set Up the Lid Helper…
+  Keep Awake
+      ----
+        Until It Finishes
+      ✓ Choose a model
+        Fix the flaky test
+        Drag circles between sides
+      ----
+      ----
+        For a While
+        30 Minutes
+        1 Hour
+        2 Hours
+        5 Hours
+        Until I Turn It Off
+      ----
+      ----
+        Let This Mac Sleep
+  When Claude Needs You
+      ✓ Wait 30 minutes, then sleep
+        Stay awake until I answer
+        Sleep right away
+----
+✓ Watch Claude Code
+✓ Watch Codex
+  Circles
+      ✓ Stay out while working
+        Pop, then tuck back
+  Codex Pet
+----
+  Repair Claude Hooks
+  Repair Codex Hooks
+----
+  Quit Agent Island
