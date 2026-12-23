@@ -53,12 +53,15 @@ struct AwakePane: View {
             lidSection
 
             Section {
-                slider("Stop at", value: Binding { Double(settings.awakeBatteryFloor) } set: { settings.awakeBatteryFloor = Int($0) }, in: 5...50, step: 5, unit: "%")
+                slider("Stop when the battery is at", value: Binding { Double(settings.awakeBatteryFloor) } set: { settings.awakeBatteryFloor = Int($0) }, in: 5...50, step: 5, unit: "%")
                 Toggle("Stop in Low Power Mode", isOn: $settings.awakeStopsInLowPower)
+                Picker("Stop when this Mac is", selection: $settings.awakeHeatLimit) {
+                    ForEach(Heat.allCases.dropFirst()) { Text($0.label) }
+                }
             } header: {
-                Text("Battery")
+                Text("Battery and heat")
             } footer: {
-                Text("On battery, the Mac may sleep once its charge is this low. It may always sleep when macOS says it is too hot.")
+                Text("The Mac may sleep once its battery is this low or it gets this hot, whatever is keeping it awake. The battery only counts while it is in use. macOS slows a Mac down when it is hot, and more so when it is critical.")
             }
 
             displaySection
@@ -171,5 +174,16 @@ struct AwakePane: View {
             loginError = error.localizedDescription
         }
         opensAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}
+
+extension Heat {
+    var label: String {
+        switch self {
+        case .normal: "Normal"
+        case .warm: "Warm"
+        case .hot: "Hot"
+        case .critical: "Critically hot"
+        }
     }
 }

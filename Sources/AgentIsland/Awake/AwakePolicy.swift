@@ -40,12 +40,19 @@ struct AwakeSession: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// How hot the Mac is, in macOS's own four steps.
+enum Heat: Int, CaseIterable, Comparable, Identifiable, Sendable {
+    case normal, warm, hot, critical
+    var id: Self { self }
+    static func < (a: Heat, b: Heat) -> Bool { a.rawValue < b.rawValue }
+}
+
 /// What macOS says about the battery and the heat.
 struct PowerReading: Equatable, Sendable {
     var onBattery = false
     /// 0 to 100, or nil on a Mac with no battery.
     var batteryLevel: Int?
-    var isHot = false
+    var heat = Heat.normal
     var lowPowerMode = false
 }
 
@@ -83,6 +90,7 @@ struct AwakePolicy: Equatable, Sendable {
     var neededWait: TimeInterval = 1800
     var batteryFloor = 15
     var stopsInLowPowerMode = false
+    var heatLimit = Heat.hot
     /// Let the Mac sleep while a usage limit lasts, if it can be woken for the reset.
     var sleepsAtLimit = true
 
@@ -227,7 +235,7 @@ struct AwakePolicy: Equatable, Sendable {
     }
 
     private func pause(_ power: PowerReading, wasPaused: Pause?) -> Pause? {
-        if power.isHot { return .heat }
+        if power.heat >= heatLimit { return .heat }
         if power.onBattery, let level = power.batteryLevel {
             let wasLow = if case .battery = wasPaused { true } else { false }
             if level <= batteryFloor + (wasLow ? Self.batteryMargin : 0) { return .battery(level) }

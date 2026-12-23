@@ -51,11 +51,18 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Leave chosen apps alone while they are in front | Built |
 | Turn the built-in display off when the lid closes | Built |
 
+## c. Safety
+
+| Feature | Status |
+|---|---|
+| Stop when the battery is low | Tested |
+| Stop at a chosen heat level | Built |
+| Stop in Low Power Mode | Built |
+
 ## Still to come
 
 | Group | Status |
 |---|---|
-| c. Safety: a chosen heat level | Missing. The battery limit is tested, and Low Power Mode is built |
 | d. Triggers from the Mac | Missing |
 | e. Triggers from apps | Missing |
 | f. Triggers from devices | Missing |
