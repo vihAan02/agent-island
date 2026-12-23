@@ -39,6 +39,11 @@ final class IslandSettings {
     /// The charge, in percent, at which the Mac may sleep whatever else is going on.
     var awakeBatteryFloor: Int { didSet { save(awakeBatteryFloor, "awakeBatteryFloor") } }
     var awakeStopsInLowPower: Bool { didSet { save(awakeStopsInLowPower, "awakeStopsInLowPower") } }
+    var awakeAtLaunch: LaunchTimer { didSet { save(awakeAtLaunch.rawValue, "awakeAtLaunch") } }
+    var awakeShowsTime: Bool { didSet { save(awakeShowsTime, "awakeShowsTime") } }
+    // What ends a timer early. A session is only ever ended by its chat.
+    var awakeEndsOnSleep: Bool { didSet { save(awakeEndsOnSleep, "awakeEndsOnSleep") } }
+    var awakeEndsOnUserSwitch: Bool { didSet { save(awakeEndsOnUserSwitch, "awakeEndsOnUserSwitch") } }
     /// Let the Mac sleep until a usage limit resets.
     var awakeSleepsAtLimit: Bool { didSet { save(awakeSleepsAtLimit, "awakeSleepsAtLimit") } }
 
@@ -56,6 +61,10 @@ final class IslandSettings {
         awakeWithDisplayOn = defaults.object(forKey: "awakeWithDisplayOn") as? Bool ?? false
         awakeBatteryFloor = defaults.object(forKey: "awakeBatteryFloor") as? Int ?? 15
         awakeStopsInLowPower = defaults.object(forKey: "awakeStopsInLowPower") as? Bool ?? false
+        awakeAtLaunch = defaults.string(forKey: "awakeAtLaunch").flatMap(LaunchTimer.init) ?? .off
+        awakeShowsTime = defaults.object(forKey: "awakeShowsTime") as? Bool ?? false
+        awakeEndsOnSleep = defaults.object(forKey: "awakeEndsOnSleep") as? Bool ?? true
+        awakeEndsOnUserSwitch = defaults.object(forKey: "awakeEndsOnUserSwitch") as? Bool ?? false
         awakeSleepsAtLimit = defaults.object(forKey: "awakeSleepsAtLimit") as? Bool ?? true
     }
 
@@ -72,5 +81,22 @@ final class IslandSettings {
     private func save(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)
         onChange()
+    }
+}
+
+/// The timer to start whenever the app does.
+enum LaunchTimer: String, CaseIterable, Identifiable {
+    case off, halfHour, hour, twoHours, fiveHours, forever
+    var id: Self { self }
+
+    func end(from now: Date) -> AwakeSession.End? {
+        switch self {
+        case .off: nil
+        case .halfHour: .date(now + 1800)
+        case .hour: .date(now + 3600)
+        case .twoHours: .date(now + 7200)
+        case .fiveHours: .date(now + 18000)
+        case .forever: .never
+        }
     }
 }

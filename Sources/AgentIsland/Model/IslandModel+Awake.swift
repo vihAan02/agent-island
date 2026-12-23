@@ -31,6 +31,11 @@ extension IslandModel {
         rebuild()
     }
 
+    func extendTimer(by seconds: TimeInterval) {
+        awake.extendTimer(by: seconds)
+        rebuild()
+    }
+
     func letSleep() {
         awake.turnAllOff()
         rebuild()

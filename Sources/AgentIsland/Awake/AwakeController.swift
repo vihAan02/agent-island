@@ -14,6 +14,9 @@ final class AwakeController {
     private(set) var lid = PowerHelperLink.State.off
     @ObservationIgnored let autoContinue = AutoContinue()
 
+    /// How long the timer has left, for the menu bar.
+    private(set) var timeLeft: String?
+
     @ObservationIgnored private var wakeSet: Date?
     @ObservationIgnored private var hold: PowerHold?
     @ObservationIgnored private var limits: PowerLimits?
@@ -24,12 +27,15 @@ final class AwakeController {
 
     /// Brings back the sessions switched on when the app last ran. `onChange` is called when
     /// the battery, the heat, or a wake from sleep calls for another look.
-    func start(onChange: @escaping @MainActor @Sendable () -> Void) {
+    func start(settings: IslandSettings, onChange: @escaping @MainActor @Sendable () -> Void) {
         if let data = UserDefaults.standard.data(forKey: Self.storageKey) {
             sessions = (try? JSONDecoder().decode([AwakeSession].self, from: data)) ?? []
             // Its chat gets time to be found again.
             for index in sessions.indices { sessions[index].goneSince = nil }
+            sessions.removeAll { if case .date(let date) = $0.end { date <= Date() } else { false } }
         }
+        // One still going from last time stays.
+        if !isOn("timer"), let end = settings.awakeAtLaunch.end(from: Date()) { turnOn(end) }
         limits = PowerLimits(onChange: onChange)
         hold = PowerHold { [weak self] date in
             Task { @MainActor in
@@ -39,6 +45,19 @@ final class AwakeController {
         } onLidChange: { [weak self] state in
             Task { @MainActor in self?.lid = state }
         }
+        // With idle sleep held off, a Mac that goes to sleep was told to.
+        let endTimer: @MainActor @Sendable (Bool) -> Void = { [weak self] isWanted in
+            guard let self, isWanted, isOn("timer"), verdict.isHolding else { return }
+            turnOff("timer")
+            onChange()
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { endTimer(settings.awakeEndsOnSleep) }
+        })
+        observers.append(workspace.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { endTimer(settings.awakeEndsOnUserSwitch) }
+        })
         // Timers stand still while the Mac sleeps.
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { onChange() }
@@ -52,11 +71,21 @@ final class AwakeController {
 
     func isOn(_ id: AwakeSession.ID) -> Bool { sessions.contains { $0.id == id } }
 
+    /// The one that is not for an agent.
+    var timer: AwakeSession? { sessions.first { $0.id == "timer" } }
+
     /// Switches a session on. A second timer replaces the first.
     func turnOn(_ end: AwakeSession.End, title: String = "", now: Date = Date()) {
         let session = AwakeSession(end: end, title: title, startedAt: now)
         sessions.removeAll { $0.id == session.id }
         sessions.append(session)
+        save()
+    }
+
+    /// Gives a timer more time.
+    func extendTimer(by seconds: TimeInterval) {
+        guard let index = sessions.firstIndex(where: { $0.id == "timer" }), case .date(let date) = sessions[index].end else { return }
+        sessions[index].end = .date(date + seconds)
         save()
     }
 
@@ -79,11 +108,17 @@ final class AwakeController {
 
     /// Looks at everything again. Returns when to look next.
     func update(from reducer: SessionReducer, settings: IslandSettings, now: Date) -> Date? {
-        guard !sessions.isEmpty || verdict != AwakePolicy.Verdict() else { return nil }
+        guard !sessions.isEmpty || verdict != AwakePolicy.Verdict() else {
+            if timeLeft != nil { timeLeft = nil }
+            return nil
+        }
 
         var current = sessions
         for index in current.indices {
-            guard case .agent(let id) = current[index].end else { continue }
+            guard case .agent(let id) = current[index].end else {
+                current[index].goneSince = AwakeEnds.isGoing(current[index].end, now: now) == false ? current[index].goneSince ?? now : nil
+                continue
+            }
             if let session = reducer.session(id: id) {
                 current[index].title = session.displayTitle
                 if session.hostSessionID != nil { current[index].chat = session.hostSessionID }
@@ -103,7 +138,20 @@ final class AwakeController {
                                                  withDisplayOn: settings.awakeWithDisplayOn) : nil)
         // After the hold, which has to take over from the wake before it is forgotten.
         if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) }
-        return new.nextLook
+        let timer = tellTimeLeft(settings.awakeShowsTime, now: now)
+        return [new.nextLook, timer].compactMap(\.self).min()
+    }
+
+    /// Works out what the menu bar shows. Returns when that next changes.
+    func tellTimeLeft(_ isShown: Bool, now: Date) -> Date? {
+        guard isShown, let timer = sessions.first(where: { $0.id == "timer" }), case .date(let date) = timer.end else {
+            if timeLeft != nil { timeLeft = nil }
+            return nil
+        }
+        let minutes = Int((date.timeIntervalSince(now) / 60).rounded(.up))
+        let text = minutes < 60 ? "\(minutes)m" : "\(minutes / 60):" + String(format: "%02d", minutes % 60)
+        if text != timeLeft { timeLeft = text }
+        return date - Double(minutes - 1) * 60
     }
 
     // MARK: - Words
@@ -112,11 +160,7 @@ final class AwakeController {
     private func words(for ids: Set<AwakeSession.ID>) -> String {
         var titles: [String] = [], timer: String?
         for session in sessions where ids.contains(session.id) {
-            switch session.end {
-            case .agent: titles.append(session.title.isEmpty ? "a session" : session.title)
-            case .date(let date): timer = "until \(date.formatted(date: .omitted, time: .shortened))"
-            case .never: timer = "until you turn it off"
-            }
+            if case .agent = session.end { titles.append(session.title.isEmpty ? "a session" : session.title) } else { timer = session.end.words }
         }
         return [titles.isEmpty ? nil : "for \(titles.joined(separator: ", "))", timer].compactMap(\.self).joined(separator: " and ")
     }
@@ -134,5 +178,19 @@ final class AwakeController {
         guard sessions.contains(where: { verdict.resting.contains($0.id) && $0.limit != nil }) else { return "Letting this Mac sleep until you answer" }
         guard let wakeAt = verdict.wakeAt else { return "Letting this Mac sleep: usage limit reached" }
         return "Letting this Mac sleep until \(wakeAt.formatted(date: .omitted, time: .shortened)), when the usage limit resets"
+    }
+}
+
+extension AwakeSession.End {
+    /// `until 3:00 PM`, to follow the word awake.
+    var words: String {
+        switch self {
+        case .agent: "until it finishes"
+        case .date(let date): "until \(date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened))"
+        case .never: "until you turn it off"
+        case .app(_, let name): "while \(name) is open"
+        case .process(let name): "while \(name) runs"
+        case .download(let path): "while \((path as NSString).lastPathComponent) arrives"
+        }
     }
 }

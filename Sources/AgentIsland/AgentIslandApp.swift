@@ -6,8 +6,12 @@ struct AgentIslandApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        MenuBarExtra("Agent Island", systemImage: "circle.grid.2x1.left.filled") {
+        MenuBarExtra {
             IslandMenu(model: AppEnvironment.shared.model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper)
+        } label: {
+            Label("Agent Island", systemImage: "circle.grid.2x1.left.filled")
+            // How long the Mac is still kept awake, for those who want it there.
+            if let timeLeft = AppEnvironment.shared.model.awake.timeLeft { Text(timeLeft) }
         }
     }
 }
