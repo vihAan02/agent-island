@@ -5,6 +5,20 @@ import IOKit
 /// that is kept on, and turns the built-in one off under a closed lid.
 @MainActor
 final class ScreenCare {
+    /// What something that keeps the Mac awake wants of the display. The saver waits zero
+    /// seconds when it is never to start.
+    struct Display: Equatable {
+        var staysOn: Bool
+        var saverAfter: TimeInterval
+
+        /// One of them wanting the display on is enough. The screen saver then waits for
+        /// whichever would have it wait longest.
+        static func together(_ all: [Display]) -> Display {
+            let on = all.filter(\.staysOn).map(\.saverAfter)
+            return Display(staysOn: !on.isEmpty, saverAfter: on.contains(0) ? 0 : on.max() ?? 0)
+        }
+    }
+
     struct Want: Equatable {
         /// Start the screen saver after this long without a key or the mouse.
         var saverAfter: TimeInterval?

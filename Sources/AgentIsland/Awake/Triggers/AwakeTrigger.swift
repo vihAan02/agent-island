@@ -6,6 +6,10 @@ struct AwakeTrigger: Codable, Equatable, Identifiable, Sendable {
     var name = ""
     var isOn = true
     var rule = Rule()
+    /// Whether the display stays on too, and how long until the screen saver, with zero for
+    /// never. Nil goes by the Awake page.
+    var display: Bool?
+    var saverAfter: TimeInterval?
 }
 
 /// All or any of some conditions, and of the groups inside it.
@@ -31,6 +35,13 @@ struct Rule: Codable, Equatable, Identifiable, Sendable {
 
     /// Every condition in it, however deep.
     var all: [Condition] { conditions + groups.flatMap(\.all) }
+
+    /// Without the groups that have nothing in them, which would leave it never known.
+    var pruned: Rule {
+        var rule = self
+        rule.groups = groups.map(\.pruned).filter { !$0.all.isEmpty }
+        return rule
+    }
 }
 
 /// Something about the Mac that is so, or is not.

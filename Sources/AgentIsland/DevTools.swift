@@ -301,10 +301,17 @@ enum DevTools {
             ("editor", [Condition.Kind.schedule(days: Set(2...6), from: 9 * 60, to: 17 * 60), .battery(.atLeast, percent: 50), .meeting]),
             ("editor-apps", [.app(id: "com.apple.FinalCut", name: "Final Cut Pro"), .folder(path: "/Movies/Renders", minutes: 5), .signal(name: "build", minutes: 5)]),
             ("editor-devices", [.usb(Device(id: "a", name: "Studio Interface")), .bluetooth(Device(id: "", name: "")), .audioOutput(Device(id: "a", name: "Living Room")), .drive(Device(id: "a", name: "Backup"))]),
+            ("editor-groups", [.onBattery, .meeting, .sound]),
             ("editor-network", [.wifi(name: "Home"), .address("192.168.1."), .traffic(.atLeast, kilobytes: 500), .port(443, isLocal: false), .vpn]),
         ] {
-            let trigger = AwakeTrigger(name: "Work", rule: Rule(match: .any, conditions: conditions.map { Condition(kind: $0) }))
+            var trigger = AwakeTrigger(name: "Work", rule: Rule(match: .any, conditions: conditions.map { Condition(kind: $0) }))
+            if name == "editor-groups" {
+                trigger.rule = Rule(conditions: Array(trigger.rule.conditions.prefix(1)), groups: [Rule(match: .any, conditions: Array(trigger.rule.conditions.dropFirst()))])
+                trigger.display = true
+            }
             let editor = NSWindow(contentViewController: NSHostingController(rootView: TriggerEditor(trigger: trigger, isNew: true) { _ in } remove: {}))
+            // All of a long one.
+            if name == "editor-groups" { editor.setContentSize(NSSize(width: 560, height: 640)) }
             editor.isReleasedWhenClosed = false
             editor.setFrameOrigin(NSPoint(x: -20_000, y: 0))
             editor.orderBack(nil)

@@ -45,6 +45,8 @@ final class IslandSettings {
     /// The apps it leaves alone, by bundle id, with their names.
     var awakeSaverExceptions: [String: String] { didSet { save(awakeSaverExceptions, "awakeSaverExceptions") } }
     var awakeDarkensLid: Bool { didSet { save(awakeDarkensLid, "awakeDarkensLid") } }
+    /// How long a trigger ended by hand stays ended, in seconds. Zero is until its rule has let go.
+    var awakeRestartAfter: TimeInterval { didSet { save(awakeRestartAfter, "awakeRestartAfter") } }
     var awakeAtLaunch: LaunchTimer { didSet { save(awakeAtLaunch.rawValue, "awakeAtLaunch") } }
     var awakeShowsTime: Bool { didSet { save(awakeShowsTime, "awakeShowsTime") } }
     // What ends a timer early. A session is only ever ended by its chat.
@@ -71,6 +73,7 @@ final class IslandSettings {
         awakeSaverAfter = defaults.object(forKey: "awakeSaverAfter") as? Double ?? 0
         awakeSaverExceptions = defaults.dictionary(forKey: "awakeSaverExceptions") as? [String: String] ?? [:]
         awakeDarkensLid = defaults.object(forKey: "awakeDarkensLid") as? Bool ?? true
+        awakeRestartAfter = defaults.object(forKey: "awakeRestartAfter") as? Double ?? 0
         awakeAtLaunch = defaults.string(forKey: "awakeAtLaunch").flatMap(LaunchTimer.init) ?? .off
         awakeShowsTime = defaults.object(forKey: "awakeShowsTime") as? Bool ?? false
         awakeEndsOnSleep = defaults.object(forKey: "awakeEndsOnSleep") as? Bool ?? true

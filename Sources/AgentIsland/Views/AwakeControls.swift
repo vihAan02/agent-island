@@ -69,6 +69,9 @@ struct AwakeMenu: View {
                 Button("Let This Mac Sleep") { model.letSleep() }
             }
         }
+        if !awake.triggers.all.isEmpty {
+            Toggle("Pause Triggers", isOn: Binding { awake.triggers.isPaused } set: { model.pauseTriggers($0) })
+        }
         Picker("When Claude Needs You", selection: $settings.awakeWhenNeeded) {
             ForEach(AwakePolicy.WhenNeeded.allCases) { Text($0.label(wait: settings.awakeWait)) }
         }

@@ -41,6 +41,11 @@ extension IslandModel {
         rebuild()
     }
 
+    func pauseTriggers(_ isPaused: Bool) {
+        awake.pauseTriggers(isPaused)
+        rebuild()
+    }
+
     func remove(_ trigger: AwakeTrigger) {
         awake.remove(trigger.id)
         rebuild()

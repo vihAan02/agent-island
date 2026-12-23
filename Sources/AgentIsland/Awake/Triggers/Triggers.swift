@@ -11,8 +11,11 @@ final class Triggers {
     private(set) var all: [AwakeTrigger] = []
     /// The ones that hold.
     private(set) var met: Set<AwakeTrigger.ID> = []
-    /// Ended by hand while they held. Each stays out of it until its rule has let go.
-    private(set) var heldBack: Set<AwakeTrigger.ID> = []
+    /// Ended by hand while they held, and when. Each stays out of it until its rule has let
+    /// go, or for as long as the user has chosen.
+    private(set) var heldBack: [AwakeTrigger.ID: Date] = [:]
+    /// None of them does anything, whatever holds.
+    private(set) var isPaused: Bool
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var load = ProcessorLoad()
@@ -25,7 +28,7 @@ final class Triggers {
     @ObservationIgnored private var connections: ConnectionReader?
     /// Called when a reading that was being waited for is in.
     @ObservationIgnored var onChange: @MainActor @Sendable () -> Void = {}
-    private static let storageKey = "awakeTriggers", focusKey = "awakeFocusIsOn"
+    private static let storageKey = "awakeTriggers", focusKey = "awakeFocusIsOn", pausedKey = "awakeTriggersPaused"
     /// How often to read what does not announce itself.
     static let interval: TimeInterval = 10
     /// A busy agent has the app look several times a second, which says nothing new here.
@@ -33,6 +36,7 @@ final class Triggers {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        isPaused = defaults.bool(forKey: Self.pausedKey)
         all = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode([AwakeTrigger].self, from: $0) } ?? []
     }
 
@@ -42,7 +46,7 @@ final class Triggers {
     func save(_ trigger: AwakeTrigger) {
         if let index = all.firstIndex(where: { $0.id == trigger.id }) { all[index] = trigger } else { all.append(trigger) }
         // What was ended was the old one.
-        heldBack.remove(trigger.id)
+        heldBack[trigger.id] = nil
         store()
     }
 
@@ -52,35 +56,51 @@ final class Triggers {
     }
 
     /// Ends the ones that hold, by hand.
-    func holdBack(_ ids: Set<AwakeTrigger.ID>) { heldBack.formUnion(ids.intersection(met)) }
+    func holdBack(_ ids: Set<AwakeTrigger.ID>, at now: Date = Date()) {
+        for id in ids.intersection(met) { heldBack[id] = now }
+    }
+
+    /// Carrying on starts them all afresh.
+    func pause(_ isPaused: Bool) {
+        self.isPaused = isPaused
+        defaults.set(isPaused, forKey: Self.pausedKey)
+    }
 
     private func store() { defaults.set(try? JSONEncoder().encode(all), forKey: Self.storageKey) }
 
     // MARK: - Looking
 
     /// The ones that keep the Mac awake.
-    var holding: [AwakeTrigger] { all.filter { $0.isOn && met.contains($0.id) && !heldBack.contains($0.id) } }
+    var holding: [AwakeTrigger] { all.filter { $0.isOn && met.contains($0.id) && heldBack[$0.id] == nil } }
 
     /// Works out which hold. Returns when to look again, or nil if only something that
-    /// announces itself can change that.
-    func look(power: PowerReading, now: Date) -> Date? {
-        let conditions = all.filter(\.isOn).flatMap(\.rule.all)
+    /// announces itself can change that. One ended by hand can start again after
+    /// `restartAfter`, or with nil, not before its rule has let go.
+    func look(power: PowerReading, restartAfter: TimeInterval? = nil, now: Date) -> Date? {
+        let conditions = isPaused ? [] : all.filter(\.isOn).flatMap(\.rule.all)
         guard !conditions.isEmpty else {
             if !met.isEmpty { met = [] }
-            if !heldBack.isEmpty { heldBack = [] }
+            if !heldBack.isEmpty { heldBack = [:] }
             (folders, scripts, connections) = (nil, nil, nil)
             return nil
         }
         let sensors = Set(conditions.compactMap(\.sensor))
         judge(read(sensors, power: power, now: now))
-        return conditions.compactMap { $0.nextChange(after: now, .current) }.min().map { sensors.isEmpty ? $0 : min($0, now + Self.interval) }
-            ?? (sensors.isEmpty ? nil : now + Self.interval)
+        var next = conditions.compactMap { $0.nextChange(after: now, .current) }
+        if let restartAfter, !heldBack.isEmpty {
+            let left = heldBack.filter { $0.value + restartAfter > now }
+            if left != heldBack { heldBack = left }
+            next += left.values.map { $0 + restartAfter }
+        }
+        if !sensors.isEmpty { next.append(now + Self.interval) }
+        return next.min()
     }
 
     func judge(_ surroundings: Surroundings) {
         let new = Set(all.filter { $0.isOn && $0.rule.holds(in: surroundings) == true }.map(\.id))
         if new != met { met = new }
-        if !heldBack.isSubset(of: new) { heldBack.formIntersection(new) }
+        let left = heldBack.filter { new.contains($0.key) }
+        if left != heldBack { heldBack = left }
     }
 
     func read(_ sensors: Set<Sensor>, power: PowerReading, now: Date) -> Surroundings {
