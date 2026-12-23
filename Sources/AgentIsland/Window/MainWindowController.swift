@@ -4,21 +4,11 @@ import SwiftUI
 
 /// The pages of the main window.
 enum MainSection: String, CaseIterable, Identifiable {
-    case agents
-    case island
-    case hooks
+    case agents, island, hooks
 
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .agents: "Agents"
-        case .island: "Island"
-        case .hooks: "Hooks"
-        }
-    }
-
-    var systemImage: String {
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+    var symbol: String {
         switch self {
         case .agents: "circle.grid.2x1.left.filled"
         case .island: "slider.horizontal.3"
@@ -88,7 +78,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
         let window = MainWindow(contentViewController: hosting)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        window.title = "Agent Island"
+        // The page names the window from here on, but not until something changes.
+        window.title = (state.section ?? .agents).title
         window.toolbarStyle = .unified
         window.contentMinSize = NSSize(width: 640, height: 420)
         window.setContentSize(NSSize(width: 800, height: 540))

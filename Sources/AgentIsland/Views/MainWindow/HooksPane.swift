@@ -20,7 +20,7 @@ struct HooksPane: View {
                 hooks: hooks
             )
             Section {
-                Text("Every hook runs in the background, prints nothing, and gives up after 300 ms, so it never slows an agent down. Each settings file is backed up to `.agent-island.bak` before it changes. If you move the app, repair the hooks so they point at the new copy.")
+                Text("Every hook but two runs in the background, prints nothing, and gives up after 300 ms, so it never slows an agent down. The other two wait only for an answer from a card. Each settings file is backed up to `.agent-island.bak` before it changes. If you move the app, repair the hooks so they point at the new copy.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -38,22 +38,22 @@ private struct HookSection: View {
     let hooks: HookManager
 
     var body: some View {
-        let state = hooks.state(for: kind)
-        let path = HookManager.settingsPath(for: kind)
+        let state = hooks.state(for: kind), path = HookManager.settingsPath(for: kind)
+        let (status, symbol, color): (String, String, Color) = switch state {
+        case .notInstalled: ("Not installed", "circle.dashed", .secondary)
+        case .installed: ("Installed", "checkmark.circle.fill", IslandStyle.complete)
+        case .elsewhere: ("Installed for another copy of the app", "exclamationmark.triangle.fill", IslandStyle.question)
+        }
 
         Section {
-            LabeledContent("Status") {
-                Label(statusText(state), systemImage: symbol(state))
-                    .foregroundStyle(color(state))
-            }
+            LabeledContent("Status") { Label(status, systemImage: symbol).foregroundStyle(color) }
 
             if case .elsewhere(let commands) = state {
-                Text("They run \(commands.map(Self.abbreviated).joined(separator: ", ")), not this copy of the app.")
+                Text("They run \(commands.map(Self.short).joined(separator: ", ")), not this copy of the app.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
-
             if let error = hooks.errors[kind] {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(IslandStyle.error)
@@ -61,58 +61,23 @@ private struct HookSection: View {
             }
 
             HStack {
-                switch state {
-                case .notInstalled:
-                    Button("Add Hooks") { hooks.install(kind) }
-                        .buttonStyle(.borderedProminent)
-                case .installed:
-                    Button("Remove Hooks") { hooks.uninstall(kind) }
-                case .elsewhere:
-                    Button("Repair") { hooks.install(kind) }
-                        .buttonStyle(.borderedProminent)
-                    Button("Remove") { hooks.uninstall(kind) }
+                if state != .installed {
+                    Button(state == .notInstalled ? "Add Hooks" : "Repair") { hooks.install(kind) }.buttonStyle(.borderedProminent)
                 }
+                if state != .notInstalled { Button("Remove Hooks") { hooks.uninstall(kind) } }
                 Spacer()
-                Button("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-                }
-                .disabled(!FileManager.default.fileExists(atPath: path))
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                    .disabled(!FileManager.default.fileExists(atPath: path))
             }
         } header: {
             Text(title)
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(summary)
-                Text(Self.abbreviated(path)).monospaced()
+                Text(Self.short(path)).monospaced()
             }
         }
     }
 
-    private func statusText(_ state: HookManager.State) -> String {
-        switch state {
-        case .notInstalled: "Not installed"
-        case .installed: "Installed"
-        case .elsewhere: "Installed for another copy of the app"
-        }
-    }
-
-    private func symbol(_ state: HookManager.State) -> String {
-        switch state {
-        case .notInstalled: "circle.dashed"
-        case .installed: "checkmark.circle.fill"
-        case .elsewhere: "exclamationmark.triangle.fill"
-        }
-    }
-
-    private func color(_ state: HookManager.State) -> Color {
-        switch state {
-        case .notInstalled: .secondary
-        case .installed: IslandStyle.complete
-        case .elsewhere: IslandStyle.question
-        }
-    }
-
-    static func abbreviated(_ path: String) -> String {
-        (path as NSString).abbreviatingWithTildeInPath
-    }
+    private static func short(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
 }
