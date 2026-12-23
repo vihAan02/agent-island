@@ -1,4 +1,3 @@
-import IslandCore
 import SwiftUI
 
 /// Colors and easing shared by every part of the island.

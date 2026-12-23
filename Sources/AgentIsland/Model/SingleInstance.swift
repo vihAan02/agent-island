@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import IslandCore
 
 /// Keeps a single copy of the app running.
 ///

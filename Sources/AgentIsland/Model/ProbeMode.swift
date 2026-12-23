@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import IslandCore
 
 /// `AgentIsland --probe [seconds]` runs the watchers for a few seconds with no window
 /// and prints what they found. It is the quickest way to see whether sessions are

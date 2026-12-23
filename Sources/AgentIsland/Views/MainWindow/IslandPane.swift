@@ -1,4 +1,3 @@
-import IslandCore
 import SwiftUI
 
 /// What the island watches, how the circles behave, and which Codex pet to show.

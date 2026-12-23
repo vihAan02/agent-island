@@ -1,5 +1,4 @@
 import AppKit
-import IslandCore
 import SwiftUI
 
 /// Where the notch is, and where the circles sit beside it.

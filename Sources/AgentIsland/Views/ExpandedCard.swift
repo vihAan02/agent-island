@@ -1,4 +1,3 @@
-import IslandCore
 import SwiftUI
 
 /// What a card reports about the working tree.

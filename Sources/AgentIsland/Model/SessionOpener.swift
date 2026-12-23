@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import IslandCore
 
 /// Opens the chat a circle stands for.
 ///

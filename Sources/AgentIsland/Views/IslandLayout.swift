@@ -1,5 +1,4 @@
 import Foundation
-import IslandCore
 import SwiftUI
 
 /// Where one circle is right now, and how far out of the notch it has come.

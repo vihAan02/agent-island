@@ -1,4 +1,3 @@
-import IslandCore
 import SwiftUI
 
 /// Draws every circle — mascot, effort light, status ring — in one canvas.

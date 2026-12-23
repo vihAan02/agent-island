@@ -1,5 +1,4 @@
 import AppKit
-import IslandCore
 import SwiftUI
 
 /// Whether each agent's hooks are in place, and the buttons to change that.
