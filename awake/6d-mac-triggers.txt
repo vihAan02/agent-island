@@ -1,0 +1,33 @@
+# What the app reads, beside macOS's own tools
+                         the app        macOS
+  On battery             true           'Battery Power'   (pmset -g batt)
+  Battery level          6%             6%   (pmset -g batt)
+  Low Power Mode         false          0   (pmset -g)
+  Displays               1              1   (system_profiler)
+  CPU load               100.%          99.9%   (top, over about the same seconds)
+  Seconds idle           207            208   (ioreg, a moment later)
+  Sound playing          true           speaker in use   (pmset -g assertions)
+  Meeting on             cannot tell    not asked for: it needs the user's permission
+
+# On battery
+   14 s  app: Awake because of On battery                macOS: held awake
+
+# Plugged in: the same one, turned around
+   14 s  app: Not keeping this Mac awake                 macOS: free to sleep
+
+# All of: at least 1 display, at least 5 displays
+   14 s  app: Not keeping this Mac awake                 macOS: free to sleep
+
+# Any of: at least 1 display, at least 5 displays
+   14 s  app: Awake because of Displays                  macOS: held awake
+
+# A meeting, with no permission to see the calendars
+   14 s  app: Not keeping this Mac awake                 macOS: free to sleep
+
+# No meeting: not known either, so not held
+   14 s  app: Not keeping this Mac awake                 macOS: free to sleep
+
+# A schedule that ends in 72 s, on a full minute
+   14 s  app: Awake because of This minute               macOS: held awake
+   86 s  app: Not keeping this Mac awake                 macOS: free to sleep
+
