@@ -185,6 +185,8 @@ APP=/tmp/AgentIsland.app ./scripts/bundle.sh debug   # a debug copy, away from t
 
 `simulate.sh` pipes hook payloads through the real helper binary.
 
+The app icon is an Icon Composer document, `Resources/AppIcon.icon`, with light, dark, and clear versions. After editing it, run `./scripts/icon.sh` (needs Xcode 27) to compile it into the `Assets.car` and `AppIcon.icns` that `bundle.sh` copies into the app.
+
 The app's binary takes these flags. All but the last pair are in debug builds only:
 
 | Flag | What it does |
