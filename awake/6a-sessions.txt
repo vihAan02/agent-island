@@ -1,0 +1,43 @@
+# For a while: a timer of 15 s
+    3 s  started
+         app:    Awake until 11:34 AM
+         macOS:  held awake
+   19 s  4 s after its time
+         app:    Not keeping this Mac awake
+         macOS:  free to sleep
+
+# Starting a timer when the app opens
+    3 s  opened, set to keep awake for an hour
+         app:    Awake until 12:33 PM
+         macOS:  held awake
+
+# While an app is open
+    5 s  Waiter.app is open
+         app:    Awake while test.agentisland.waiter is open
+         macOS:  held awake
+    5 s  Waiter.app quits
+   12 s  7 s later: it may only be relaunching
+         app:    Awake while test.agentisland.waiter is open
+         macOS:  held awake
+   24 s  19 s later
+         app:    Not keeping this Mac awake
+         macOS:  free to sleep
+
+# While a program runs
+    5 s  longjob is running
+         app:    Awake while longjob runs
+         macOS:  held awake
+   12 s  (it ended at 8 s)
+   26 s  18 s after it ended
+         app:    Not keeping this Mac awake
+         macOS:  free to sleep
+
+# While a file downloads
+    5 s  film.mkv.crdownload is growing
+         app:    Awake while film.mkv.crdownload arrives
+         macOS:  held awake
+    5 s  the browser renames it to film.mkv
+   26 s  about 20 s later
+         app:    Not keeping this Mac awake
+         macOS:  free to sleep
+
