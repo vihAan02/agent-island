@@ -19,7 +19,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/AgentIsland" "$APP/Contents/MacOS/AgentIsland"
 cp "$BIN_DIR/agent-island-hook" "$APP/Contents/MacOS/agent-island-hook"
 
-cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Compiled from Resources/AppIcon.icon by scripts/icon.sh.
+cp Resources/Assets.car Resources/AppIcon.icns "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -33,6 +34,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key>
     <string>com.agentisland.app</string>
     <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>AgentIsland</string>
