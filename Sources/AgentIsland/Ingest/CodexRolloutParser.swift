@@ -47,7 +47,10 @@ struct CodexRolloutParser {
             )
 
         case ("event_msg", "task_started"): return .taskStarted
-        case ("event_msg", "task_complete"): return .taskComplete
+        case ("event_msg", "task_complete"):
+            // A turn that failed, on a usage limit for one, ends here too.
+            guard let error = payload["error"] as? [String: Any] else { return .taskComplete }
+            return .streamError((error["message"] as? String).map { ActivityItem.clip($0) })
         case ("event_msg", "turn_aborted"): return .turnAborted
         case ("event_msg", "stream_error"), ("event_msg", "error"): return .streamError(text("message"))
         case ("event_msg", "exec_approval_request"):

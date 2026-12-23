@@ -68,7 +68,7 @@ final class ClaudeWatcher: @unchecked Sendable {
 
         // An idle session has nothing to say. Once busy, it stays followed.
         for entry in entries where entry.isAlive && entry.status != "idle" && transcripts[entry.sessionID] == nil {
-            if let path = Self.transcript(of: entry.sessionID) { follow(entry.sessionID, at: path) }
+            follow(entry.sessionID, at: Self.transcript(of: entry))
         }
     }
 
@@ -93,9 +93,14 @@ final class ClaudeWatcher: @unchecked Sendable {
         queue.async { [weak self] in self?.forget(session) }
     }
 
-    private func follow(_ session: String, at path: String) {
+    /// Claude Code names a new chat's transcript a little before it creates it.
+    private func follow(_ session: String, at path: String, tries: Int = 20) {
         let old = transcripts[session]
-        guard old != path, FileManager.default.fileExists(atPath: path) else { return }
+        guard old != path else { return }
+        guard FileManager.default.fileExists(atPath: path) else {
+            if tries > 0 { queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.follow(session, at: path, tries: tries - 1) } }
+            return
+        }
         forget(session)
         (transcripts[session], sessions[path]) = (path, session)
         // A transcript that moved has been read already, up to where it is now.
@@ -108,11 +113,12 @@ final class ClaudeWatcher: @unchecked Sendable {
         follower.unfollow(path)
     }
 
-    /// Transcripts live in `~/.claude/projects/<mangled cwd>/<session id>.jsonl`.
-    private static func transcript(of session: String) -> String? {
+    /// Transcripts live in `~/.claude/projects/<mangled cwd>/<session id>.jsonl`. A chat
+    /// can move to another folder, so an existing file wins over where it ought to be.
+    private static func transcript(of entry: ClaudeRegistryEntry) -> String {
         let projects = (try? FileManager.default.contentsOfDirectory(atPath: IslandPaths.claudeProjects)) ?? []
-        return projects.lazy
-            .map { "\(IslandPaths.claudeProjects)/\($0)/\(session).jsonl" }
-            .first { FileManager.default.fileExists(atPath: $0) }
+        let mangled = String(entry.cwd.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+        let paths = ([mangled] + projects).map { "\(IslandPaths.claudeProjects)/\($0)/\(entry.sessionID).jsonl" }
+        return paths.first { FileManager.default.fileExists(atPath: $0) } ?? paths[0]
     }
 }

@@ -236,6 +236,29 @@ struct StatusTests {
         #expect(status(reducer) == .working, "it comes straight back")
     }
 
+    @Test("An approved plan is not still up for review")
+    func approvedPlanIsOver() {
+        let plan = { (hook: inout HookEvent) in hook.toolName = "ExitPlanMode" }
+        let asked = after((0, hook(.userPromptSubmit)), (1, hook(.preToolUse, plan)))
+        #expect(asked.session(id: id)?.statusLine == "Plan ready for review")
+        let approved = after((0, hook(.userPromptSubmit)), (1, hook(.preToolUse, plan)), (2, hook(.postToolUse, plan)))
+        #expect(status(approved) == .working)
+        #expect(approved.session(id: id)?.statusLine == "Working\u{2026}")
+    }
+
+    @Test("A file left by a crash does not retire the chat that was resumed")
+    func resumedAfterCrash() {
+        var crashed = ClaudeRegistryEntry(pid: 90, sessionID: "s", cwd: "/tmp", name: "Fix it", status: "busy")
+        crashed.isAlive = false
+        let resumed = ClaudeRegistryEntry(pid: 7, sessionID: "s", cwd: "/tmp", name: "Fix it", status: "busy")
+        for entries in [[resumed, crashed], [crashed, resumed]] {
+            let session = after((0, hook(.userPromptSubmit)), (1, .claudeRegistry(entries))).session(id: id)
+            #expect(session?.isRetiring == false)
+            #expect(session?.title == "Fix it")
+        }
+        #expect(after((0, hook(.userPromptSubmit)), (1, .claudeRegistry([crashed]))).session(id: id)?.isRetiring == true)
+    }
+
     // MARK: - Codex
 
     private func codex(_ kinds: CodexEvent.Kind...) -> AgentSession? {

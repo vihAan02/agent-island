@@ -91,7 +91,7 @@ final class CodexWatcher: @unchecked Sendable {
         day.locale = Locale(identifier: "en_US_POSIX")
         day.dateFormat = "yyyy/MM/dd"
         return Set([Date(), since].map(day.string)).flatMap { day in
-            let directory = "\(IslandPaths.codexSessions)/\(day)"
+            let directory = IslandPaths.resolved("\(IslandPaths.codexSessions)/\(day)")
             return ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [])
                 .filter { $0.hasPrefix("rollout-") && $0.hasSuffix(".jsonl") }
                 .map { "\(directory)/\($0)" }
@@ -136,7 +136,7 @@ enum CodexThreads {
         var threads: [String: Thread] = [:]
         while sqlite3_step(statement) == SQLITE_ROW {
             let title = ActivityItem.clip(text(1), 60)
-            threads[text(0)] = Thread(title: title.isEmpty ? nil : title, cwd: text(2),
+            threads[IslandPaths.resolved(text(0))] = Thread(title: title.isEmpty ? nil : title, cwd: text(2),
                                       updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)))
         }
         return threads

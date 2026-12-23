@@ -34,6 +34,10 @@ enum IslandPaths {
                                                  attributes: [.posixPermissions: 0o700])
     }
 
+    /// The one true path of a file, so that it is not taken for two when a folder above
+    /// it is a symlink.
+    static func resolved(_ path: String) -> String { (path as NSString).resolvingSymlinksInPath }
+
     static func modified(_ path: String) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
     }

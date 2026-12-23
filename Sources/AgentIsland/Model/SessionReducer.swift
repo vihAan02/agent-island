@@ -247,8 +247,9 @@ struct SessionReducer: Sendable {
 
         case .postToolUse, .permissionDenied:
             movedOn(&record, hook, now: now)
-            // The last thing it did is the best word on what it is doing.
-            record.note(hook.toolSummary)
+            // The last thing it did is the best word on what it is doing. An answered
+            // question or an approved plan is over, though.
+            if hook.kind == .codex || !["ExitPlanMode", "AskUserQuestion"].contains(hook.toolName) { record.note(hook.toolSummary) }
 
         case .postToolUseFailure:
             guard !hook.isInterrupt else { break }
@@ -337,7 +338,8 @@ struct SessionReducer: Sendable {
         // Sessions it never listed, such as headless runs known only from hooks, end
         // with their own SessionEnd or go stale.
         for id in order where records[id]?.isRegistered == true && !ids.contains(id) { retire(id) }
-        for entry in entries where !entry.isAlive { retire(Self.claudeID(entry.sessionID)) }
+        // A crash leaves its file behind, and the chat may be open in a new process since.
+        for id in entries.filter({ !$0.isAlive }).map({ Self.claudeID($0.sessionID) }) where !ids.contains(id) { retire(id) }
 
         for entry in live {
             let id = Self.claudeID(entry.sessionID)

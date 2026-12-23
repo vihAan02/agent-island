@@ -179,6 +179,7 @@ private struct PlanReview: View {
 private struct Timeline: View {
     let items: [ActivityItem]
     let kind: AgentKind
+    @State private var position = ScrollPosition(edge: .bottom)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -190,16 +191,19 @@ private struct Timeline: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 5) {
                         ForEach(Array(items.enumerated()), id: \.offset) { row($1) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 6)
                 }
                 .scrollIndicators(.never)
-                .defaultScrollAnchor(.bottom)
-                // A short one starts under its label rather than at the bottom.
-                .defaultScrollAnchor(.top, for: .alignment)
+                // Stays on the newest row as rows arrive, and as a question squeezes in
+                // above, unless the user has scrolled up to read.
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height - $0.containerSize.height } action: { _, _ in
+                    if !position.isPositionedByUser { position.scrollTo(edge: .bottom) }
+                }
                 // Older rows fade out under the label rather than being cut in half.
                 .mask { fade(.top, height: 9) }
             }

@@ -164,6 +164,16 @@ struct CodexParsingTests {
         ])
     }
 
+    @Test("A turn that ends on an error is not done")
+    func failedTurn() {
+        var parser = CodexRolloutParser()
+        _ = parser.events(for: line(#"{"type":"session_meta","payload":{"id":"t-1","cwd":"/tmp"}}"#))
+        let end = parser.events(for: line(#"{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"You have hit your usage limit."}}}"#))
+        #expect(end.map(\.kind) == [.streamError("You have hit your usage limit.")])
+        let fine = parser.events(for: line(#"{"type":"event_msg","payload":{"type":"task_complete","error":null}}"#))
+        #expect(fine.map(\.kind) == [.taskComplete])
+    }
+
     @Test("Subagent rollouts are skipped")
     func skipsSubagents() {
         var parser = CodexRolloutParser()

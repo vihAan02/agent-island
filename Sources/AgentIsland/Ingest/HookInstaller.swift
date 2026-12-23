@@ -37,9 +37,13 @@ enum HookInstaller {
 
     /// The events worth a status change, with the tool matcher where one helps. Codex
     /// uses the same schema, minus the events it does not emit.
+    ///
+    /// Only events that every version in use knows: an older Claude Code opens with a
+    /// warning about one it does not. So it gets no `Interrupt`, and an interrupt is
+    /// read from the transcript and the session registry instead.
     static func entries(for agent: AgentKind) -> [Entry] {
-        let shared = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PermissionRequest", "Interrupt", "SessionEnd"].map { Entry($0) }
-        guard agent == .claude else { return shared + [Entry("PreToolUse"), Entry("Stop")] }
+        let shared = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PermissionRequest", "SessionEnd"].map { Entry($0) }
+        guard agent == .claude else { return shared + ["PreToolUse", "Stop", "Interrupt"].map { Entry($0) } }
         let more = ["UserPromptExpansion", "PostToolUseFailure", "PermissionDenied", "Notification", "StopFailure",
                     "PreCompact", "PostCompact", "Elicitation", "ElicitationResult"].map { Entry($0) }
         return shared + more + [

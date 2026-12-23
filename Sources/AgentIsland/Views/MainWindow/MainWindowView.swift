@@ -44,6 +44,9 @@ struct AgentsPane: View {
             } else {
                 List(model.sessions) { AgentRow(model: model, session: $0) }
                     .listStyle(.inset)
+                    // A row that arrives while the window is open would otherwise keep
+                    // the list's default height, and be cut off.
+                    .environment(\.defaultMinListRowHeight, 68)
             }
         }
         .navigationTitle("Agents")
