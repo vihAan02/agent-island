@@ -1,0 +1,20 @@
+# The licence
+  LICENSE is word for word GitHub's MIT license, for: Copyright (c) 2026 vihAan02
+
+# Following the README's Install section, in a fresh copy from GitHub
+  ./scripts/bundle.sh release: worked, 44 s
+  programs in the app: AgentIsland agent-island-hook agent-island-power 
+  signature: whole
+  scripts/power-helper.sh status: Not installed.
+
+# Every link in the README and in docs
+  10 work, 0 do not
+
+# What the README says about keeping the Mac awake, and the source
+  over for two minutes                                       static let settle: TimeInterval = 120
+  a dev server stops counting after 30 minutes               static let shellPatience: TimeInterval = 1800
+  a silent subagent after an hour                            static let taskPatience: TimeInterval = 3600
+  wakes three minutes before the reset                       static let limitHeadStart: TimeInterval = 180
+  waits 30 minutes when Claude needs you                     awakeWait = defaults.object(forKey: "awakeWait") as? Double ?? 1800
+  stops at 15% battery                                       awakeBatteryFloor = defaults.object(forKey: "awakeBatteryFloor") as? Int ?? 15
+  the window has seven pages                                 agents, awake, triggers, history, island, hooks, general
