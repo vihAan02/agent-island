@@ -23,7 +23,7 @@ struct IslandContent: View, @MainActor Equatable {
                             .offset(x: card.visible.minX - card.full.minX, y: card.visible.minY - card.full.minY)
                     }
                     // And they arrive once the liquid has nearly finished pouring.
-                    .opacity(smoothstep(card.openness, from: 0.75, to: 0.98))
+                    .opacity(smoothstep(card.openness, from: 0.92, to: 0.99))
                     .allowsHitTesting(card.openness > 0.9)
                     .offset(x: card.full.minX, y: card.full.minY)
             }

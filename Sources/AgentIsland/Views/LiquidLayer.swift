@@ -2,58 +2,93 @@ import SwiftUI
 
 /// Exactly what the liquid needs to draw itself, and nothing that changes every frame.
 ///
+/// Every body has rigid edges, and is always drawn to them. The liquid only ever adds
+/// a neck between two bodies, while one of them has a reason to flow.
+///
 /// Values are rounded to a quarter point so a settled island produces an identical
 /// input frame after frame, which lets SwiftUI skip the canvas entirely.
 struct LiquidShape: Equatable {
+    struct Body: Equatable {
+        var rect: CGRect
+        var cornerRadius: CGFloat
+        var path: Path { Path(roundedRect: rect, cornerRadius: cornerRadius, style: .continuous) }
+    }
+    /// Two bodies running together, by as much as one of them flows.
+    struct Neck: Equatable {
+        var bodies: Path
+        var bounds: CGRect
+        /// 1 is as liquid as it gets. The neck thins out on the way down to 0.
+        var fluidity: Double
+    }
+
     var size = CGSize.zero
-    /// The notch body, swelling sideways while a circle is pulling away from it.
-    var notch = CGRect.zero
+    var notch = Path()
     var circles: [CGRect] = []
-    var card: CGRect?
-    var cornerRadius: CGFloat = 0
-    /// More blur means a longer, stringier neck.
-    var blur: CGFloat = 0
+    var card: Body?
+    var necks: [Neck] = []
+
+    /// More would mean longer, stringier necks. This much does not quite reach across
+    /// the gap between two circles at rest.
+    static let blur: CGFloat = 6.5
 
     init() {}
 
-    init(geometry: NotchGeometry, circles: [CircleLayout], card: CardFrame?) {
-        func round(_ value: CGFloat) -> CGFloat { (value * 4).rounded() / 4 }
-        func round(_ rect: CGRect) -> CGRect {
-            CGRect(x: round(rect.minX), y: round(rect.minY), width: round(rect.width), height: round(rect.height))
-        }
-        // Only as tall as it needs to be: all of it is blurred every frame it moves.
-        size = CGSize(width: geometry.panelFrame.width, height: round(max(geometry.notchRect.height + 16, (card?.visible.maxY ?? 0) + 8)))
+    init(geometry: NotchGeometry, circles layouts: [CircleLayout], card: CardFrame?) {
+        let layouts = layouts.filter { $0.progress > 0.01 }
+        // Only as tall as it needs to be.
+        size = CGSize(width: geometry.panelFrame.width, height: max(geometry.notchRect.height + 16, (card?.visible.maxY ?? 0) + 8).rounded())
+        notch = geometry.notchPath
+        circles = layouts.map { Self.round($0.rect) }
+        self.card = card.map { Body(rect: Self.round($0.visible), cornerRadius: $0.cornerRadius) }
 
-        let left = IslandLayout.bulge(circles, side: .left), right = IslandLayout.bulge(circles, side: .right)
-        // It runs off the top so the blur cannot round the edge that meets the bezel.
-        notch = round(CGRect(x: geometry.notchRect.minX - left, y: -24, width: geometry.notchRect.width + left + right,
-                             height: geometry.notchRect.height + 24))
-        self.circles = circles.filter { $0.progress > 0.01 }.map { round($0.rect) }
-        self.card = card.map { round($0.visible) }
-        cornerRadius = round(card?.cornerRadius ?? 0)
-        // An open card hangs close under the row. Less blur keeps the two apart, so their
-        // edges stay straight.
-        blur = round(5.5 - 3.5 * smoothstep(card?.openness ?? 0, from: 0.55))
+        // The bezel above the screen is as black as the notch, and flows with it.
+        let top = geometry.notchRect.insetBy(dx: -6, dy: 0)
+        var wall = notch
+        wall.addRect(CGRect(x: top.minX, y: -30, width: top.width, height: 30))
+
+        for (index, circle) in layouts.enumerated() {
+            join(circles[index], wall, geometry.notchRect, circle.fluidity)
+            for (neighbour, rect) in zip(layouts, circles).dropFirst(index + 1) {
+                join(circles[index], Path(ellipseIn: rect), rect, circle.fluidity(with: neighbour))
+            }
+            if let card, card.id == circle.id, let body = self.card { join(circles[index], body.path, body.rect, card.fluidity) }
+        }
+    }
+
+    /// Adds a neck between a circle and another body, if they flow and are near enough.
+    private mutating func join(_ circle: CGRect, _ body: Path, _ bodyRect: CGRect, _ fluidity: Double) {
+        guard fluidity > 0.02, circle.insetBy(dx: -2 * Self.blur, dy: -2 * Self.blur).intersects(bodyRect) else { return }
+        var bodies = body
+        bodies.addEllipse(in: circle)
+        necks.append(Neck(bodies: bodies, bounds: circle.insetBy(dx: -3 * Self.blur, dy: -3 * Self.blur), fluidity: fluidity))
+    }
+
+    private static func round(_ rect: CGRect) -> CGRect {
+        func round(_ value: CGFloat) -> CGFloat { (value * 4).rounded() / 4 }
+        return CGRect(x: round(rect.minX), y: round(rect.minY), width: round(rect.width), height: round(rect.height))
     }
 }
 
-/// The black liquid: the notch itself plus one blob per circle, blurred together and
-/// then hard-thresholded so they fuse and separate like a droplet pulling off the bezel.
+/// The black liquid: the notch, a disc per circle, and the card.
+///
+/// A neck is two bodies blurred together and cut off again at half strength or more.
+/// Blurring one shape on its own never takes its half-strength edge outside the shape,
+/// so the only place this can add any black is the gap between the two.
 struct LiquidLayer: View, @MainActor Equatable {
     let shape: LiquidShape
 
     var body: some View {
         Canvas { context, _ in
-            context.addFilter(.alphaThreshold(min: 0.42, color: .black))
-            context.addFilter(.blur(radius: shape.blur))
-            context.drawLayer { layer in
-                var path = Path(roundedRect: shape.notch, cornerRadius: 10, style: .continuous)
-                shape.circles.forEach { path.addEllipse(in: $0) }
-                layer.fill(path, with: .color(.black))
-                if let card = shape.card {
-                    layer.fill(Path(roundedRect: card, cornerRadius: shape.cornerRadius, style: .continuous), with: .color(.black))
-                }
+            for neck in shape.necks {
+                var context = context
+                context.clip(to: Path(neck.bounds))
+                context.addFilter(.alphaThreshold(min: 1 - neck.fluidity / 2, color: .black))
+                context.addFilter(.blur(radius: LiquidShape.blur))
+                context.drawLayer { $0.fill(neck.bodies, with: .color(.black)) }
             }
+            context.fill(shape.notch, with: .color(.black))
+            shape.circles.forEach { context.fill(Path(ellipseIn: $0), with: .color(.black)) }
+            if let card = shape.card { context.fill(card.path, with: .color(.black)) }
         }
         .frame(width: shape.size.width, height: shape.size.height)
         .allowsHitTesting(false)
