@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Where the notch is, and where the circles sit beside it.
 ///
@@ -23,8 +24,9 @@ struct NotchGeometry: Equatable {
     init(screen: CGRect, notch: CGRect, hasRealNotch: Bool) {
         // The window hugs the island: the notch plus room for the circles on each side.
         let extent = Self.gap + CGFloat(Self.maximumPerSide) * (Self.circleDiameter(notch.height) + Self.spacing) + 16
-        let width = min(screen.width, notch.width + extent * 2)
-        let x = min(max(0, notch.minX - extent), screen.width - width)
+        let width = min(screen.width, (notch.width + extent * 2).rounded(.up))
+        // Windows only sit on whole points, and a notch can start between two.
+        let x = min(max(0, notch.minX - extent), screen.width - width).rounded(.down)
         panelFrame = CGRect(x: screen.minX + x, y: screen.maxY - 500, width: width, height: 500)
         notchRect = notch.offsetBy(dx: -x, dy: 0)
         self.hasRealNotch = hasRealNotch
@@ -42,12 +44,38 @@ struct NotchGeometry: Equatable {
             let notch = CGRect(x: left.width, y: 0, width: screen.frame.width - left.width - right.width, height: screen.safeAreaInsets.top)
             return NotchGeometry(screen: screen.frame, notch: notch, hasRealNotch: true)
         }
-        let notch = CGRect(x: (screen.frame.width - 190) / 2, y: 0, width: 190, height: max(NSStatusBar.system.thickness, 24))
+        // As tall as the menu bar, so it hangs level with it, and in the real one's proportions.
+        let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
+        let height = menuBar > 0 ? menuBar : NSStatusBar.system.thickness, width = (height * 185 / 32).rounded()
+        let notch = CGRect(x: ((screen.frame.width - width) / 2).rounded(), y: 0, width: width, height: height)
         return NotchGeometry(screen: screen.frame, notch: notch, hasRealNotch: false)
     }
 
     private static func circleDiameter(_ notchHeight: CGFloat) -> CGFloat { max(20, min(34, notchHeight - 4)) }
     var circleDiameter: CGFloat { Self.circleDiameter(notchRect.height) }
+
+    /// The outline of the notch, as macOS itself has it for a MacBook Pro: bottom corners
+    /// that curve over 14.4 points, and a flare where the sides meet the top of the screen.
+    /// It scales with the display.
+    var notchPath: Path {
+        let (left, right, bottom, unit) = (notchRect.minX, notchRect.maxX, notchRect.maxY, notchRect.height / 32)
+        return Path { path in
+            // Down one side and up the other: `x` measures inwards from each wall.
+            func point(_ side: CGFloat, _ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: side + (side == left ? x : -x) * unit, y: y) }
+            func up(_ y: CGFloat) -> CGFloat { bottom - y * unit }
+            path.move(to: point(left, -6.81, 0))
+            path.addCurve(to: point(left, 0, 6.82 * unit), control1: point(left, -1.53, 0), control2: point(left, 0, 1.53 * unit))
+            path.addLine(to: point(left, 0, up(14.43)))
+            path.addCurve(to: point(left, 3.02, up(3.01)), control1: point(left, 0, up(9.88)), control2: point(left, -0.2, up(6.23)))
+            path.addCurve(to: point(left, 14.44, bottom), control1: point(left, 6.24, up(-0.2)), control2: point(left, 9.88, bottom))
+            path.addLine(to: point(right, 14.44, bottom))
+            path.addCurve(to: point(right, 3.02, up(3.01)), control1: point(right, 9.88, bottom), control2: point(right, 6.24, up(-0.2)))
+            path.addCurve(to: point(right, 0, up(14.43)), control1: point(right, -0.2, up(6.23)), control2: point(right, 0, up(9.88)))
+            path.addLine(to: point(right, 0, 6.82 * unit))
+            path.addCurve(to: point(right, -6.81, 0), control1: point(right, 0, 1.53 * unit), control2: point(right, -1.53, 0))
+            path.closeSubpath()
+        }
+    }
 
     /// Everyday height: just the strip the circles live in.
     var compactHeight: CGFloat { notchRect.height + 22 }
@@ -58,9 +86,9 @@ struct NotchGeometry: Equatable {
         return CGPoint(x: side == .right ? notchRect.maxX + offset : notchRect.minX - offset, y: notchRect.midY)
     }
 
-    /// Where a circle hides: tucked just inside that side's notch wall.
+    /// Where a circle hides: just inside that side's notch wall, with nothing showing.
     func slotOrigin(side: IslandSide) -> CGPoint {
-        let inside = circleDiameter * 0.35
+        let inside = circleDiameter / 2 + 1
         return CGPoint(x: side == .right ? notchRect.maxX - inside : notchRect.minX + inside, y: notchRect.midY)
     }
 
