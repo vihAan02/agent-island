@@ -1,0 +1,22 @@
+# What the app reads, beside macOS's own tools
+                                 the app              macOS
+  Addresses                      1                    1, the same ones   (ifconfig)
+  DNS servers                    2                    2, the same ones   (scutil)
+  VPN connected                  false                false   (ifconfig: a tunnel with an address)
+  Traffic, KB/s over 8 s         8.1                  8.6   (netstat -ib)
+  Open connections               115                  116   (lsof, for this user's programs)
+  Someone logged in over SSH     false                false   (who)
+  Wi-Fi name                     cannot tell          not asked for: it needs the user's permission
+
+# A connection to a port
+  only listening                     app: Not keeping this Mac awake       macOS: free to sleep
+  a program connects to it           app: Awake because of Database        macOS: held awake, after 9 s
+  it hangs up                        app: Not keeping this Mac awake       macOS: free to sleep, after 21 s
+
+# An address in a range
+  the range this Mac is in           app: Awake because of Office          macOS: held awake
+  the same range, turned around      app: Not keeping this Mac awake       macOS: free to sleep
+
+# A DNS server
+  the one in use                     app: Awake because of Usual DNS       macOS: held awake
+  one that is not                    app: Not keeping this Mac awake       macOS: free to sleep
