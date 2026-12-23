@@ -1,0 +1,16 @@
+# All of: Desk, and any of (Build, Render)
+  at first                             app: Not keeping this Mac awake                 macOS: free to sleep
+  Render goes on, without Desk         app: Not keeping this Mac awake                 macOS: free to sleep
+  Desk goes on too                     app: Awake because of Work                      macOS: awake
+  Render goes off, and none is left    app: Not keeping this Mac awake                 macOS: free to sleep
+  Build goes on instead                app: Awake because of Work                      macOS: awake
+
+# Two triggers: Film keeps the display on, Backup lets it turn off
+  at first                             app: Not keeping this Mac awake                 macOS: free to sleep
+  Backup goes on                       app: Awake because of Backup                    macOS: awake
+  Film goes on as well                 app: Awake because of Backup, Film              macOS: awake, display on
+  Film goes off                        app: Awake because of Backup                    macOS: awake
+
+# Triggers are paused
+  at first                             app: Not keeping this Mac awake                 macOS: free to sleep
+  Desk goes on                         app: Not keeping this Mac awake                 macOS: free to sleep
