@@ -1,0 +1,25 @@
+# Before (main): once hidden, its status is frozen out
+  minute 0  prompt sent                known as: working   circles: 1
+  minute 1  circle hidden              known as: waiting   circles: 0
+  minute 2  asks for permission        known as: waiting   circles: 0
+  minute 3  allowed, works on          known as: waiting   circles: 0
+  minute 4  finished                   known as: waiting   circles: 0
+  minute 5  next prompt sent           known as: working   circles: 1
+
+# After: it is kept up, and the circle still stays hidden until the next prompt
+  minute 0  prompt sent                known as: working   circles: 1
+  minute 1  circle hidden              known as: working   circles: 0
+  minute 2  asks for permission        known as: question  circles: 0
+  minute 3  allowed, works on          known as: working   circles: 0
+  minute 4  finished                   known as: complete  circles: 0
+  minute 5  next prompt sent           known as: working   circles: 1
+
+# swift test
+✔ Test "Working, needing the user, and over" passed.
+✔ Test "Codex works on while a question is open" passed.
+✔ Test "What a turn leaves behind stays known after its circle gives up on it" passed.
+✔ Test "A hidden session's progress is kept up, and it stays hidden" passed.
+✔ Test "Stop says what is left, and a failed turn keeps its code" passed.
+✔ Test "A hidden session stays hidden until the next prompt" passed.
+✔ Test "Cron schedules are read the way cron reads them" passed.
+✔ Test run with 166 tests in 24 suites passed.
