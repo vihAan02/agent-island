@@ -1,10 +1,12 @@
 #!/bin/bash
 # Builds AgentIsland.app: a menu-bar-only app bundle with the hook forwarder inside.
+#
+#   scripts/bundle.sh [release|debug]     APP=/path/To.app builds it somewhere else
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 CONFIGURATION="${1:-release}"
-APP="build/AgentIsland.app"
+APP="${APP:-build/AgentIsland.app}"
 
 echo "Building ($CONFIGURATION)..."
 swift build -c "$CONFIGURATION" --product AgentIsland
@@ -17,11 +19,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/AgentIsland" "$APP/Contents/MacOS/AgentIsland"
 cp "$BIN_DIR/agent-island-hook" "$APP/Contents/MacOS/agent-island-hook"
 
-# The icon is drawn by the app itself, then packed by iconutil.
-ICONSET="$(mktemp -d)/AppIcon.iconset"
-"$BIN_DIR/AgentIsland" --render-icon "$ICONSET" >/dev/null
-iconutil -c icns -o "$APP/Contents/Resources/AppIcon.icns" "$ICONSET"
-rm -rf "$(dirname "$ICONSET")"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -61,4 +59,4 @@ codesign --force --sign - --timestamp=none "$APP"
 
 echo "Built $APP"
 echo "Run it with:  open $APP"
-echo "Demo mode:    open $APP --args --demo"
+[[ "$CONFIGURATION" == debug ]] && echo "Demo mode:    open $APP --args --demo" || true

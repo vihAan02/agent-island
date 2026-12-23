@@ -79,15 +79,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // `--render-icon <dir>.iconset` writes the app icon for scripts/bundle.sh.
-        if let index = arguments.firstIndex(of: "--render-icon"), arguments.count > index + 1 {
-            AppIcon.writeIconset(to: arguments[index + 1])
-            NSApp.terminate(nil)
-            return
-        }
-
-        AppIcon.applyIfBundleHasNone()
-
         let model = AppEnvironment.shared.model
         let controller = PanelController { geometry in
             IslandRootView(geometry: geometry, model: model)
