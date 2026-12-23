@@ -1,0 +1,52 @@
+# Released with the lid closed, on battery: normal sleep is back, and 20 s later the Mac is put to sleep
+    0.4 s  app holds for 3 s
+    0.4 s  macOS: disablesleep 1
+    3.4 s  macOS: disablesleep 0
+    3.4 s  app lets go
+   25.8 s  macOS: sleepnow
+
+# The same on power with an external display: left awake
+    0.4 s  app holds for 3 s
+    0.4 s  macOS: disablesleep 1
+    3.4 s  macOS: disablesleep 0
+    3.4 s  app lets go
+   26.5 s  23 s later: nothing more was done
+
+# The app is killed: normal sleep is back at once
+    0.4 s  macOS: disablesleep 1
+    3.4 s  macOS: disablesleep 0
+    3.4 s  app killed
+    5.4 s  macOS: disablesleep 0
+
+# The app hangs: normal sleep is back after 15 s of silence
+    0.4 s  macOS: disablesleep 1
+    1.4 s  app frozen
+   16.4 s  macOS: disablesleep 0
+   19.4 s  macOS: disablesleep 0
+
+# The helper itself is killed: started again, it cleans up after itself
+    0.4 s  macOS: disablesleep 1
+    2.4 s  helper killed, sleep still off: 1
+    3.4 s  macOS: disablesleep 0
+    3.9 s  helper started again, sleep still off: 0
+    3.9 s  macOS: disablesleep 0
+
+# A scheduled wake: at the time, the helper wakes the screen and holds until the app takes over
+    0.4 s  macOS: schedule
+    0.4 s  app asks for a wake in 11 s: ok
+   11.0 s  macOS: wakefully
+   11.0 s  macOS: disablesleep 1
+   13.5 s  status: {"externalDisplay":false,"holding":true,"lidClosed":true,"onBattery":true,"ours":true,"sleepDisabled":true,"version":1}
+   13.5 s  macOS: unschedule
+   13.5 s  macOS: disablesleep 0
+   13.5 s  app cancels: ok
+
+# Anything else is refused
+  "wake 5"       -> error a wake must be 10 seconds to 25 hours away
+  "wake 100000"  -> error a wake must be 10 seconds to 25 hours away
+  "run ls"       -> error unknown request
+  "hold on"      -> error unknown request
+  ""             -> error unknown request
+
+# swift test
+✔ Test run with 160 tests in 23 suites passed after 1.016 seconds.
