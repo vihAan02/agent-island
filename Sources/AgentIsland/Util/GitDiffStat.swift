@@ -2,15 +2,9 @@ import Foundation
 
 /// Lines added and removed in a working tree, against its last commit.
 struct DiffStat: Equatable, Sendable {
-    var added: Int
-    var removed: Int
-    var files: Int
-
-    init(added: Int = 0, removed: Int = 0, files: Int = 0) {
-        self.added = added
-        self.removed = removed
-        self.files = files
-    }
+    var added = 0
+    var removed = 0
+    var files = 0
 
     var isEmpty: Bool { files == 0 }
 }
@@ -27,14 +21,10 @@ enum GitDiffStat {
     static func compute(in directory: String, timeout: TimeInterval = 2) -> DiffStat? {
         guard !directory.isEmpty, let git = gitExecutable else { return nil }
 
-        var stat: DiffStat
-        if let output = run(git, ["diff", "HEAD", "--numstat", "--no-ext-diff", "--no-textconv"], in: directory, timeout: timeout) {
-            stat = parse(numstat: output)
-        } else if let output = run(git, ["diff", emptyTree, "--numstat", "--no-ext-diff", "--no-textconv"], in: directory, timeout: timeout) {
-            stat = parse(numstat: output)
-        } else {
-            return nil
-        }
+        guard let numstat = ["HEAD", emptyTree].lazy.compactMap({
+            run(git, ["diff", $0, "--numstat", "--no-ext-diff", "--no-textconv"], in: directory, timeout: timeout)
+        }).first else { return nil }
+        var stat = parse(numstat: numstat)
 
         if let output = run(git, ["ls-files", "--others", "--exclude-standard", "-z"], in: directory, timeout: timeout) {
             let untracked = output.split(separator: "\0").map(String.init)

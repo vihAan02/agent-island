@@ -119,14 +119,13 @@ struct ReducerTests {
         let id = SessionReducer.claudeID("s9")
         let entry = ClaudeRegistryEntry(
             pid: 42, sessionID: "s9", cwd: "/tmp/repo", name: "Fix the parser",
-            status: "busy", entrypoint: "claude-desktop", effort: .high, isUltra: true
+            status: "busy", entrypoint: "claude-desktop", effort: .ultra
         )
 
         reducer.apply(.claudeRegistry([entry]))
         #expect(reducer.session(id: id)?.status == .working)
         #expect(reducer.session(id: id)?.title == "Fix the parser")
         #expect(reducer.session(id: id)?.isUltra == true)
-        #expect(reducer.session(id: id)?.effectiveEffort == .ultra)
 
         var idle = entry
         idle.status = "idle"

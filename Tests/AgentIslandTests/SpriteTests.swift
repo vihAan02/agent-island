@@ -96,7 +96,7 @@ struct PetTests {
 
     @Test("The asar index resolves a known path", .enabled(if: codexAppInstalled))
     func readsAsarIndex() throws {
-        let reader = try #require(AsarReader(path: IslandPaths.chatGPTAsar))
+        let reader = try #require(AsarReader(path: PetCatalog.appArchive))
         let names = reader.names(inDirectory: "webview/assets")
         #expect(!names.isEmpty)
 
@@ -171,4 +171,4 @@ struct PetCatalogFallbackTests {
 }
 
 /// The pet tests read real art out of ChatGPT.app, so they only run where it is installed.
-private let codexAppInstalled = FileManager.default.fileExists(atPath: IslandPaths.chatGPTAsar)
+private let codexAppInstalled = FileManager.default.fileExists(atPath: PetCatalog.appArchive)

@@ -1,21 +1,14 @@
 import Foundation
 
 /// Reads repository facts straight off disk. No `git` process, so it is cheap
-/// enough to call whenever a session's working directory changes.
+/// enough to call whenever a session does something.
 enum GitInfo {
     /// Walks up from `path` looking for a `.git` entry.
     static func repositoryRoot(for path: String) -> String? {
         var directory = (path as NSString).standardizingPath
-        let manager = FileManager.default
-        var depth = 0
-
-        while depth < 24, directory != "/", !directory.isEmpty {
-            let dotGit = (directory as NSString).appendingPathComponent(".git")
-            if manager.fileExists(atPath: dotGit) { return directory }
-            let parent = (directory as NSString).deletingLastPathComponent
-            if parent == directory { break }
-            directory = parent
-            depth += 1
+        while directory.count > 1 {
+            if FileManager.default.fileExists(atPath: directory + "/.git") { return directory }
+            directory = (directory as NSString).deletingLastPathComponent
         }
         return nil
     }
@@ -23,24 +16,15 @@ enum GitInfo {
     /// Current branch, or a short SHA when the repository is on a detached head.
     static func branch(for path: String) -> String? {
         guard let root = repositoryRoot(for: path) else { return nil }
-        let dotGit = (root as NSString).appendingPathComponent(".git")
-
-        var headPath = (dotGit as NSString).appendingPathComponent("HEAD")
+        var git = root + "/.git"
         // Worktrees and submodules put a `gitdir:` pointer in a plain `.git` file.
-        if let pointer = try? String(contentsOfFile: dotGit, encoding: .utf8),
-           pointer.hasPrefix("gitdir:") {
+        if let pointer = try? String(contentsOfFile: git, encoding: .utf8), pointer.hasPrefix("gitdir:") {
             let target = pointer.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespacesAndNewlines)
-            let resolved = target.hasPrefix("/")
-                ? target
-                : (root as NSString).appendingPathComponent(target)
-            headPath = (resolved as NSString).appendingPathComponent("HEAD")
+            git = target.hasPrefix("/") ? target : root + "/" + target
         }
-
-        guard let head = try? String(contentsOfFile: headPath, encoding: .utf8) else { return nil }
-        let text = head.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasPrefix("ref: refs/heads/") {
-            return String(text.dropFirst("ref: refs/heads/".count))
-        }
-        return text.isEmpty ? nil : String(text.prefix(7))
+        guard let head = try? String(contentsOfFile: git + "/HEAD", encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines), !head.isEmpty else { return nil }
+        let reference = "ref: refs/heads/"
+        return head.hasPrefix(reference) ? String(head.dropFirst(reference.count)) : String(head.prefix(7))
     }
 }

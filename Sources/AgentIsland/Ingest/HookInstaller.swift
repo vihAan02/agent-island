@@ -4,272 +4,166 @@ import Foundation
 ///
 /// Every entry runs the same small binary. Almost all of them are `async: true` and
 /// print nothing, so they never block a turn or change a decision. Two kinds wait
-/// instead, so the island can answer: see `HookMode`.
+/// instead, so the island can answer: see `Mode`.
 enum HookInstaller {
-    static let marker = "agent-island-hook"
+    private static let marker = "agent-island-hook"
 
     /// How an entry runs.
-    enum HookMode: Sendable, Equatable {
+    enum Mode {
         /// Tells the app and exits at once. Never waits, never prints.
         case notify
-        /// Waits for an answer from the island. Claude shows its own dialog at the
-        /// same time, and whichever is answered first wins.
+        /// Waits for an answer from the island. Claude shows its own dialog at the same
+        /// time, and whichever is answered first wins.
         case answer
         /// Runs in the background once a turn ends, so a message typed in the island
         /// can wake the session.
         case wake
     }
 
-    struct Entry: Sendable {
+    struct Entry {
         var event: String
         var matcher: String?
-        var mode: HookMode
+        var mode: Mode
 
-        init(_ event: String, _ matcher: String? = nil, _ mode: HookMode = .notify) {
-            self.event = event
-            self.matcher = matcher
-            self.mode = mode
-        }
-
-        /// How the entry shows in the Hooks pane and the logs.
-        var label: String {
-            matcher.map { "\(event) (\($0))" } ?? event
+        init(_ event: String, _ matcher: String? = nil, _ mode: Mode = .notify) {
+            (self.event, self.matcher, self.mode) = (event, matcher, mode)
         }
     }
 
     /// The Claude tools whose question the island can answer.
-    static let answerableTools = "AskUserQuestion|ExitPlanMode"
+    private static let answerable = "AskUserQuestion|ExitPlanMode"
     /// A waiting hook lasts a day at most, then Claude Code ends it.
-    static let replyTimeout = 86_400
-    /// Put before a message typed in the island, when it reaches Claude.
-    static let wakePrefix = "The user sent this from Agent Island, the menu bar app watching this session. It is their next message to you:"
+    private static let replyTimeout = 86_400
 
-    /// Claude Code events worth a status change, with the tool matcher where one helps.
-    static let claudeEntries: [Entry] = [
-        Entry("SessionStart"),
-        Entry("UserPromptSubmit"),
-        Entry("UserPromptExpansion"),
-        Entry("PreToolUse", answerableTools),
-        Entry("PostToolUse"),
-        Entry("PostToolUseFailure"),
-        Entry("PermissionRequest"),
-        Entry("PermissionRequest", answerableTools, .answer),
-        Entry("PermissionDenied"),
-        Entry("Notification"),
-        Entry("Stop", nil, .wake),
-        Entry("StopFailure"),
-        Entry("SessionEnd"),
-        Entry("PreCompact"),
-        Entry("PostCompact"),
-    ]
-
-    /// Codex uses the same schema, minus the events it does not emit.
-    static let codexEntries: [Entry] = [
-        Entry("SessionStart"),
-        Entry("UserPromptSubmit"),
-        Entry("PreToolUse"),
-        Entry("PostToolUse"),
-        Entry("PermissionRequest"),
-        Entry("Stop"),
-        Entry("Interrupt"),
-        Entry("SessionEnd"),
-    ]
-
+    /// The events worth a status change, with the tool matcher where one helps. Codex
+    /// uses the same schema, minus the events it does not emit.
+    ///
+    /// Only events that every version in use knows: an older Claude Code opens with a
+    /// warning about one it does not. So it gets no `Interrupt`, and an interrupt is
+    /// read from the transcript and the session registry instead.
     static func entries(for agent: AgentKind) -> [Entry] {
-        agent == .claude ? claudeEntries : codexEntries
+        let shared = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PermissionRequest", "SessionEnd"].map { Entry($0) }
+        guard agent == .claude else { return shared + ["PreToolUse", "Stop", "Interrupt"].map { Entry($0) } }
+        let more = ["UserPromptExpansion", "PostToolUseFailure", "PermissionDenied", "Notification", "StopFailure",
+                    "PreCompact", "PostCompact", "Elicitation", "ElicitationResult"].map { Entry($0) }
+        return shared + more + [
+            Entry("PreToolUse", answerable), Entry("PermissionRequest", answerable, .answer), Entry("Stop", nil, .wake),
+        ]
     }
 
     /// The hook command for one entry, as it is written into the settings file.
-    static func command(for entry: Entry, binaryPath: String, agent: AgentKind) -> [String: Any] {
-        var hook: [String: Any] = ["type": "command", "command": binaryPath]
+    private static func command(for entry: Entry, binaryPath: String, agent: AgentKind) -> [String: Any] {
+        var hook: [String: Any] = ["type": "command", "command": binaryPath, "args": [agent.rawValue, "--reply"], "timeout": replyTimeout]
         switch entry.mode {
         case .notify:
             hook["args"] = [agent.rawValue]
             hook["async"] = true
             hook["timeout"] = 5
         case .answer:
-            hook["args"] = [agent.rawValue, "--reply"]
-            hook["timeout"] = replyTimeout
+            break
         case .wake:
-            hook["args"] = [agent.rawValue, "--reply"]
             hook["asyncRewake"] = true
-            hook["timeout"] = replyTimeout
-            hook["rewakeMessage"] = wakePrefix
+            hook["rewakeMessage"] = "The user sent this from Agent Island, the menu bar app watching this session. It is their next message to you:"
             hook["rewakeSummary"] = "Message from Agent Island"
         }
         return hook
     }
 
-    enum InstallError: Error, CustomStringConvertible {
-        case unreadable(String)
-        case notAnObject(String)
-        case writeFailed(String, Error)
-
-        var description: String {
-            switch self {
-            case .unreadable(let path): "Could not read \(path)"
-            case .notAnObject(let path): "\(path) is not a JSON object"
-            case .writeFailed(let path, let error): "Could not write \(path): \(error)"
-            }
-        }
+    struct InstallError: Error, CustomStringConvertible {
+        var description: String
     }
 
     // MARK: - Status
 
-    static func isInstalled(settingsPath: String) -> Bool {
-        !installedCommands(settingsPath: settingsPath).isEmpty
-    }
-
-    /// Every Agent Island command the settings file runs. More than one, or one that
-    /// is not this app's helper, means the app moved since the hooks were added.
+    /// Every Agent Island command the settings file runs. More than one, or one that is
+    /// not this app's helper, means the app moved since the hooks were added.
     static func installedCommands(settingsPath: String) -> Set<String> {
-        guard let hooks = readHooks(settingsPath: settingsPath) else { return [] }
-        var commands: Set<String> = []
-        for (_, value) in hooks {
-            commands.formUnion(ourCommands(in: value))
-        }
-        return commands
+        let groups = readHooks(settingsPath).values.flatMap { $0 as? [[String: Any]] ?? [] }
+        return Set(groups.flatMap(hooks).filter(isOurs).compactMap { $0["command"] as? String })
     }
 
     /// Entries this version wants that the settings file does not have in this form
     /// yet, as after an update that added some or changed how one runs.
     static func missingEntries(settingsPath: String, agent: AgentKind) -> [String] {
-        let hooks = readHooks(settingsPath: settingsPath) ?? [:]
+        let installed = readHooks(settingsPath)
         return entries(for: agent).filter { entry in
-            let groups = (hooks[entry.event] as? [[String: Any]]) ?? []
-            return !groups.contains { group in
-                (group["matcher"] as? String) == entry.matcher
-                    && ((group["hooks"] as? [[String: Any]]) ?? []).contains { mode(of: $0) == entry.mode }
+            !(installed[entry.event] as? [[String: Any]] ?? []).contains { group in
+                group["matcher"] as? String == entry.matcher && hooks(in: group).contains { isOurs($0) && mode(of: $0) == entry.mode }
             }
-        }.map(\.label)
+        }.map { entry in entry.matcher.map { "\(entry.event) (\($0))" } ?? entry.event }
     }
 
-    /// The mode an installed hook of ours runs in, or nil for someone else's hook.
-    private static func mode(of hook: [String: Any]) -> HookMode? {
-        guard (hook["command"] as? String)?.contains(marker) == true else { return nil }
-        if (hook["asyncRewake"] as? Bool) == true { return .wake }
-        if ((hook["args"] as? [String]) ?? []).contains("--reply") { return .answer }
-        return .notify
+    private static func hooks(in group: [String: Any]) -> [[String: Any]] { group["hooks"] as? [[String: Any]] ?? [] }
+
+    private static func isOurs(_ hook: [String: Any]) -> Bool { (hook["command"] as? String)?.contains(marker) == true }
+
+    private static func mode(of hook: [String: Any]) -> Mode {
+        if hook["asyncRewake"] as? Bool == true { return .wake }
+        return (hook["args"] as? [String])?.contains("--reply") == true ? .answer : .notify
     }
 
-    private static func readHooks(settingsPath: String) -> [String: Any]? {
-        guard
-            let data = FileManager.default.contents(atPath: settingsPath),
-            let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else { return nil }
-        return root["hooks"] as? [String: Any]
-    }
-
-    /// The Agent Island commands in one event's list of hook groups.
-    private static func ourCommands(in groups: Any) -> Set<String> {
-        var commands: Set<String> = []
-        for group in (groups as? [[String: Any]]) ?? [] {
-            for entry in (group["hooks"] as? [[String: Any]]) ?? [] {
-                if let command = entry["command"] as? String, command.contains(marker) {
-                    commands.insert(command)
-                }
-            }
-        }
-        return commands
+    private static func readHooks(_ settingsPath: String) -> [String: Any] {
+        let root = FileManager.default.contents(atPath: settingsPath).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        return (root as? [String: Any])?["hooks"] as? [String: Any] ?? [:]
     }
 
     // MARK: - Install and uninstall
 
-    static func install(
-        settingsPath: String,
-        binaryPath: String,
-        agent: AgentKind
-    ) throws {
-        try rewrite(settingsPath: settingsPath) { root in
-            var hooks = (root["hooks"] as? [String: Any]) ?? [:]
-            hooks = stripOurEntries(from: hooks)
-
+    static func install(settingsPath: String, binaryPath: String, agent: AgentKind) throws {
+        try rewrite(settingsPath) { installed in
             for entry in entries(for: agent) {
-                var groups = (hooks[entry.event] as? [[String: Any]]) ?? []
-                var group: [String: Any] = [
-                    "hooks": [command(for: entry, binaryPath: binaryPath, agent: agent)],
-                ]
-                if let matcher = entry.matcher { group["matcher"] = matcher }
-                groups.append(group)
-                hooks[entry.event] = groups
+                var group: [String: Any] = ["hooks": [command(for: entry, binaryPath: binaryPath, agent: agent)]]
+                group["matcher"] = entry.matcher
+                installed[entry.event] = (installed[entry.event] as? [[String: Any]] ?? []) + [group]
             }
-            root["hooks"] = hooks
-            return root
         }
     }
 
     static func uninstall(settingsPath: String) throws {
-        guard FileManager.default.fileExists(atPath: settingsPath) else { return }
-        try rewrite(settingsPath: settingsPath) { root in
-            guard var hooks = root["hooks"] as? [String: Any] else { return root }
-            hooks = stripOurEntries(from: hooks)
-            if hooks.isEmpty {
-                root.removeValue(forKey: "hooks")
-            } else {
-                root["hooks"] = hooks
+        if FileManager.default.fileExists(atPath: settingsPath) { try rewrite(settingsPath) { _ in } }
+    }
+
+    /// Takes our entries out, and any group that leaves with no hooks. Everything else
+    /// in there is the user's.
+    private static func withoutOurs(_ installed: [String: Any]) -> [String: Any] {
+        installed.compactMapValues { value in
+            guard let groups = value as? [[String: Any]] else { return value }
+            let kept = groups.compactMap { group -> [String: Any]? in
+                let all = hooks(in: group), rest = all.filter { !isOurs($0) }
+                guard rest.count < all.count else { return group }
+                return rest.isEmpty ? nil : group.merging(["hooks": rest]) { $1 }
             }
-            return root
+            return kept.isEmpty ? nil : kept
         }
     }
 
-    /// Drops every group that points at our binary, and any group left with no hooks.
-    static func stripOurEntries(from hooks: [String: Any]) -> [String: Any] {
-        var result: [String: Any] = [:]
-        for (event, value) in hooks {
-            guard let groups = value as? [[String: Any]] else {
-                result[event] = value
-                continue
-            }
-            var kept: [[String: Any]] = []
-            for var group in groups {
-                let entries = (group["hooks"] as? [[String: Any]]) ?? []
-                let survivors = entries.filter { ($0["command"] as? String)?.contains(marker) != true }
-                if survivors.isEmpty, !entries.isEmpty { continue }
-                group["hooks"] = survivors
-                kept.append(group)
-            }
-            if !kept.isEmpty { result[event] = kept }
-        }
-        return result
-    }
-
-    // MARK: - File handling
-
-    /// Reads, transforms, backs up, and writes atomically.
-    private static func rewrite(
-        settingsPath: String,
-        transform: (inout [String: Any]) throws -> [String: Any]
-    ) throws {
-        let manager = FileManager.default
+    /// Changes the hooks in a settings file from a clean slate, keeping a backup of the
+    /// file as it was.
+    private static func rewrite(_ settingsPath: String, _ change: (inout [String: Any]) -> Void) throws {
         var root: [String: Any] = [:]
+        let file = URL(fileURLWithPath: settingsPath)
 
-        if manager.fileExists(atPath: settingsPath) {
-            guard let data = manager.contents(atPath: settingsPath) else {
-                throw InstallError.unreadable(settingsPath)
-            }
-            if data.isEmpty {
-                root = [:]
-            } else {
+        if FileManager.default.fileExists(atPath: settingsPath) {
+            guard let data = FileManager.default.contents(atPath: settingsPath) else { throw InstallError(description: "Could not read \(settingsPath)") }
+            if !data.isEmpty {
                 guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-                    throw InstallError.notAnObject(settingsPath)
+                    throw InstallError(description: "\(settingsPath) is not a JSON object")
                 }
                 root = object
-                // One backup per change, so the previous good file is always recoverable.
                 try? data.write(to: URL(fileURLWithPath: settingsPath + ".agent-island.bak"))
             }
         } else {
-            IslandPaths.ensureDirectory((settingsPath as NSString).deletingLastPathComponent)
+            IslandPaths.ensureDirectory(file.deletingLastPathComponent().path)
         }
 
-        let updated = try transform(&root)
-        let data = try JSONSerialization.data(
-            withJSONObject: updated,
-            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        )
+        var hooks = withoutOurs(root["hooks"] as? [String: Any] ?? [:])
+        change(&hooks)
+        root["hooks"] = hooks.isEmpty ? nil : hooks
+        let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         do {
-            try data.write(to: URL(fileURLWithPath: settingsPath), options: .atomic)
+            try data.write(to: file, options: .atomic)
         } catch {
-            throw InstallError.writeFailed(settingsPath, error)
+            throw InstallError(description: "Could not write \(settingsPath): \(error.localizedDescription)")
         }
     }
 }

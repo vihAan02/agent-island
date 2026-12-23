@@ -2,39 +2,165 @@ import Foundation
 
 /// Folds every event source into the set of sessions on screen.
 ///
-/// Pure value type with no UI and no I/O, so the whole state machine is testable.
+/// A value type with no UI and no timers, so the whole state machine is testable:
+/// `tick` does whatever has come due, and `nextDue` says when that is.
 struct SessionReducer: Sendable {
     /// How long a finished session keeps its circle before it slides back into the notch.
     var retireCompletedAfter: TimeInterval = 600
     /// How long a single failed tool call tints the ring red before returning to working.
     var errorFlashDuration: TimeInterval = 2.5
-    /// A session that has said nothing at all for this long is dropped.
+    /// A session that has said nothing at all for this long is dropped, unless Claude
+    /// still lists it as running.
     var retireStaleAfter: TimeInterval = 3600
-    /// A slash command that has gone this long without a word is taken to be over.
-    /// Its end is always written down, but only in a transcript that may not be followed.
+    /// A slash command, or a wait for background agents, that has gone this long
+    /// without a word is taken to be over.
     var commandTimeout: TimeInterval = 900
+    /// How long Claude can be idle, by its own registry, before a turn whose hooks
+    /// never said it ended is taken to have been interrupted.
+    var quietTimeout: TimeInterval = 2
 
-    private(set) var sessions: [String: AgentSession] = [:]
+    /// Something waiting on the user. Several agents in one session can each have one.
+    private struct Request {
+        /// The subagent asking, or nil for the main agent.
+        var agentID: String?
+        /// The tool call it is about, when that is known.
+        var call: String?
+        var status = AgentStatus.question
+        var detail: String?
+    }
+
+    /// A failed tool call showing red for a moment, and what to go back to.
+    private struct Flash {
+        var until: Date
+        var since: Date
+        var detail: String?
+    }
+
+    /// A session, and what it takes to keep its status right.
+    private struct Record {
+        var session: AgentSession
+        /// It has delivered at least one hook. Hooks then decide its status, and the
+        /// files only fill in what hooks leave out.
+        var isHooked = false
+        /// The Claude registry listed it last time.
+        var isRegistered = false
+        /// The last registry status acted on. An entry is read again whenever any
+        /// session changes, and only news counts.
+        var registryStatus: String?
+        /// The effort came from a turn rather than from how the process was launched.
+        var hasLiveEffort = false
+        var requests: [Request] = []
+        var flash: Flash?
+        var quietSince: Date?
+        var awaitsBackground = false
+        /// Hidden by the user, until they next send it a message.
+        var dismissedAt: Date?
+        /// Put away for being finished rather than gone, so it can come straight back.
+        var isParked = false
+
+        var isBusy: Bool { session.status == .working || session.status == .plan }
+        var isOver: Bool { session.status == .complete || session.status == .idle }
+
+        mutating func set(_ status: AgentStatus, detail: String?, at date: Date) {
+            guard dismissedAt == nil else { return }
+            if isParked { (isParked, session.isRetiring) = (false, false) }
+            if session.status != status {
+                session.status = status
+                session.statusChangedAt = date
+                session.refreshBranch()
+            }
+            session.detail = detail
+            session.lastActivity = max(session.lastActivity, date)
+            quietSince = nil
+            awaitsBackground = false
+        }
+
+        /// Back to work, with nothing left to answer.
+        mutating func resume(at date: Date) {
+            (requests, flash) = ([], nil)
+            set(session.planMode ? .plan : .working, detail: nil, at: date)
+        }
+
+        /// However the turn ended, nothing it started is still running.
+        mutating func finish(_ status: AgentStatus, detail: String? = nil, at date: Date) {
+            (requests, flash, session.command) = ([], nil, nil)
+            set(status, detail: detail, at: date)
+        }
+
+        mutating func ask(_ request: Request, at date: Date) {
+            flash = nil
+            requests.removeAll { $0.agentID == request.agentID && $0.call == request.call }
+            requests.append(request)
+            set(request.status, detail: request.detail, at: date)
+        }
+
+        /// Takes away the requests that have been answered, and goes back to work once
+        /// none are left.
+        mutating func settle(at date: Date, _ isAnswered: (Request) -> Bool) {
+            let before = requests.count
+            requests.removeAll(where: isAnswered)
+            guard requests.count < before else { return }
+            if let next = requests.last {
+                set(next.status, detail: next.detail, at: date)
+            } else {
+                resume(at: date)
+            }
+        }
+
+        /// Says what the agent is doing, without hiding a question or an error.
+        mutating func note(_ detail: String?) {
+            guard let detail else { return }
+            if flash != nil {
+                flash?.detail = detail
+            } else if isBusy, requests.isEmpty {
+                session.detail = detail
+            }
+        }
+
+        mutating func setMode(plan: Bool, at date: Date) {
+            session.planMode = plan
+            if isBusy, requests.isEmpty { set(plan ? .plan : .working, detail: session.detail, at: date) }
+        }
+
+        /// Notes a slash command starting, keeping the one already running if this is
+        /// the same command reported twice: UserPromptExpansion, then UserPromptSubmit.
+        mutating func startCommand(_ name: String, at date: Date) {
+            if session.command?.name != name { session.command = SlashCommand(name: name, startedAt: date) }
+        }
+
+        /// Ends a slash command. One typed at an idle prompt leaves the session done;
+        /// one that ran inside a turn hands back to the turn.
+        mutating func finishCommand(_ name: String, at date: Date) {
+            guard let command = session.command, command.name == name else { return }
+            session.command = nil
+            guard isBusy else { return }
+            if command.endsTurn { finish(.complete, at: date) } else { session.detail = nil }
+        }
+
+        /// The user sent a message, which brings back a session that was put away.
+        mutating func wake(at date: Date) {
+            if let dismissedAt, date <= dismissedAt { return }
+            (dismissedAt, isParked, session.isRetiring) = (nil, false, false)
+        }
+    }
+
+    private var records: [String: Record] = [:]
     /// Insertion order, so a circle keeps its slot while others come and go.
     private(set) var order: [String] = []
-
-    /// Sessions that have delivered at least one hook. For those, file watching stops
-    /// guessing at status and only fills in titles and effort.
-    private var hooked: Set<String> = []
-    /// Sessions the Claude registry listed last time, so the ones that vanish from it
-    /// can be told apart from sessions it never knew about.
-    private var registered: Set<String> = []
-
-    init() {}
 
     // MARK: - Reading
 
     /// Sessions that should have a circle, in slot order.
     var visibleSessions: [AgentSession] {
-        order.compactMap { sessions[$0] }.filter { $0.status.isOnStage }
+        order.compactMap { records[$0]?.session }.filter { $0.status != .waiting }
     }
 
-    func session(id: String) -> AgentSession? { sessions[id] }
+    func session(id: String) -> AgentSession? { records[id]?.session }
+
+    /// Whether the session's main agent is still waiting on a call it asked about.
+    func isWaiting(_ id: String, on call: String?) -> Bool {
+        records[id]?.requests.contains { $0.agentID == nil && $0.call == call } == true
+    }
 
     static func claudeID(_ sessionID: String) -> String { "claude:\(sessionID)" }
     static func codexID(_ threadID: String) -> String { "codex:\(threadID)" }
@@ -43,433 +169,430 @@ struct SessionReducer: Sendable {
 
     mutating func apply(_ event: AgentEvent, now: Date = Date()) {
         switch event {
-        case .hook(let hook):
-            applyHook(hook, now: now)
-        case .claudeRegistry(let entries):
-            applyRegistry(entries, now: now)
-        case .claudeTranscript(let sessionID, let signal):
-            applyTranscript(sessionID: sessionID, signal: signal, now: now)
-        case .codex(let codex):
-            applyCodex(codex, now: now)
+        case .hook(let hook): applyHook(hook, now: now)
+        case .claudeRegistry(let entries): applyRegistry(entries, now: now)
+        case .claudeTranscript(let id, let signal, let at): applyTranscript(signal, to: Self.claudeID(id), at: at ?? now)
+        case .codex(let event): applyCodex(event)
         }
     }
 
     // MARK: Hooks
 
     private mutating func applyHook(_ hook: HookEvent, now: Date) {
-        // Subagent hooks roll up into their parent session; they get no circle of their own.
-        let isSubagent = hook.agentID != nil
-        let id = hook.kind == .claude
-            ? Self.claudeID(hook.sessionID)
-            : Self.codexID(hook.sessionID)
-
-        if hook.name == .sessionEnd {
-            retire(id, now: now)
-            return
-        }
-
-        var session = sessions[id] ?? makeSession(id: id, kind: hook.kind, now: now)
-        hooked.insert(id)
-        session.lastActivity = now
-        session.setCwd(hook.cwd)
-        if let path = hook.transcriptPath { session.transcriptPath = path }
-        if let effort = hook.effort { session.effort = effort }
-        if session.host == .unknown { session.host = host(for: hook) }
-        if let mode = hook.permissionMode {
-            session.planMode = (mode == "plan")
-            session.permissionMode = mode
+        guard hook.name != .sessionEnd else { return retire(hook.id) }
+        let isMain = hook.agentID == nil
+        var record = records[hook.id] ?? Record(session: AgentSession(id: hook.id, kind: hook.kind, now: now))
+        record.isHooked = true
+        record.quietSince = nil
+        record.session.lastActivity = now
+        if record.session.host == .unknown { record.session.host = Self.host(for: hook) }
+        // A subagent's own folder, effort and mode say nothing about the session's.
+        if isMain {
+            record.session.setCwd(hook.cwd)
+            if let path = hook.transcriptPath { record.session.transcriptPath = path }
+            if let effort = hook.effort {
+                record.session.setEffort(effort)
+                record.hasLiveEffort = true
+            }
+            if let mode = hook.permissionMode {
+                record.session.permissionMode = mode
+                record.setMode(plan: mode == "plan", at: now)
+            }
         }
 
         switch hook.name {
-        case .sessionStart:
+        case .sessionStart, .sessionEnd:
             break
 
-        case .userPromptSubmit:
-            setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: now)
+        case .userPromptSubmit, .userPromptExpansion:
+            record.wake(at: now)
+            record.resume(at: now)
             if let name = hook.commandName {
-                startCommand(&session, name: name, now: now)
-            } else {
-                session.command = nil
+                record.startCommand(name, at: now)
+            } else if hook.name == .userPromptSubmit {
+                record.session.command = nil
             }
-
-        case .userPromptExpansion:
-            setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: now)
-            if let name = hook.commandName { startCommand(&session, name: name, now: now) }
 
         case .preCompact:
             // A subagent compacting its own context gets no PostCompact, and has no
             // circle of its own to show it on.
-            guard !isSubagent else { break }
-            let wasBusy = session.status == .working || session.status == .plan
-            if wasBusy {
-                session.detail = nil
-            } else {
-                setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: now)
-            }
-            session.command = SlashCommand(
-                name: SlashCommand.compact,
-                startedAt: now,
-                endsTurn: hook.trigger.map { $0 == "manual" } ?? !wasBusy
-            )
+            guard isMain else { break }
+            let wasBusy = record.isBusy
+            if wasBusy { record.session.detail = nil } else { record.resume(at: now) }
+            record.session.command = SlashCommand(name: SlashCommand.compact, startedAt: now,
+                                                  endsTurn: hook.trigger.map { $0 == "manual" } ?? !wasBusy)
 
         case .postCompact:
-            guard !isSubagent else { break }
-            finishCommand(&session, named: SlashCommand.compact, now: now)
+            if isMain { record.finishCommand(SlashCommand.compact, at: now) }
 
-        case .preToolUse:
-            switch hook.toolName {
-            case "AskUserQuestion":
-                setStatus(&session, .question, detail: hook.toolSummary, now: now)
-            case "ExitPlanMode":
-                // The plan is what the command was for; approving it starts a new stretch.
-                session.command = nil
-                setStatus(&session, .plan, detail: "Plan ready for review", now: now)
-            default:
-                if !isSubagent, session.status == .question || session.status == .error {
-                    setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: now)
-                }
-                session.detail = hook.toolSummary
-            }
-
-        case .postToolUse:
-            if session.status == .question || session.status == .error {
-                setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: now)
-            }
-            // The last thing it did is the best word on what it is doing.
-            if session.status == .working || session.status == .plan, let summary = hook.toolSummary {
-                session.detail = summary
-            }
-
-        case .postToolUseFailure:
-            guard !hook.isInterrupt else { break }
-            setStatus(&session, .error, detail: hook.toolSummary ?? hook.errorText, now: now)
-            session.flashRevertAt = now.addingTimeInterval(errorFlashDuration)
-
-        case .permissionRequest:
+        case .preToolUse, .permissionRequest:
+            var request = Request(agentID: hook.agentID, call: hook.toolSummary, detail: hook.toolSummary)
             switch hook.toolName {
             // These two are not asking for permission: the question itself, and the
             // plan, are what is waiting.
             case "AskUserQuestion":
-                setStatus(&session, .question, detail: hook.toolSummary, now: now)
+                record.ask(request, at: now)
             case "ExitPlanMode":
-                session.command = nil
-                setStatus(&session, .plan, detail: "Plan ready for review", now: now)
+                // The plan is what the command was for; approving it starts a new stretch.
+                record.session.command = nil
+                (request.status, request.detail) = (.plan, "Plan ready for review")
+                record.ask(request, at: now)
+            case _ where hook.name == .permissionRequest:
+                request.detail = hook.toolSummary.map { "Needs approval: \($0)" }
+                record.ask(request, at: now)
             default:
-                setStatus(&session, .question, detail: hook.toolSummary.map { "Needs approval: \($0)" }, now: now)
+                movedOn(&record, hook, now: now)
+                record.note(hook.toolSummary)
             }
 
-        case .permissionDenied:
-            setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: now)
+        case .postToolUse, .permissionDenied:
+            movedOn(&record, hook, now: now)
+            // The last thing it did is the best word on what it is doing. An answered
+            // question or an approved plan is over, though.
+            if hook.kind == .codex || !["ExitPlanMode", "AskUserQuestion"].contains(hook.toolName) { record.note(hook.toolSummary) }
+
+        case .postToolUseFailure:
+            guard !hook.isInterrupt else { break }
+            movedOn(&record, hook, now: now)
+            // One failed call in a turn that carries on. It never hides a question.
+            guard record.isBusy && record.requests.isEmpty || record.flash != nil else { break }
+            let flash = Flash(until: now.addingTimeInterval(errorFlashDuration),
+                              since: record.flash?.since ?? record.session.statusChangedAt, detail: record.flash?.detail)
+            record.set(.error, detail: hook.toolSummary ?? hook.errorText, at: now)
+            record.flash = flash
+
+        case .elicitation:
+            record.ask(Request(agentID: hook.agentID, call: Self.elicitation, detail: hook.message), at: now)
+
+        case .elicitationResult:
+            record.settle(at: now) { $0.call == Self.elicitation }
 
         case .notification:
-            let type = hook.notificationType?.lowercased() ?? ""
-            if type.contains("permission") || type.contains("input") || type.contains("question") {
-                setStatus(&session, .question, detail: hook.message, now: now)
-            } else if session.status == .working {
-                session.detail = hook.message
+            switch hook.notificationType {
+            case "permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input":
+                // The question itself usually got here first, and says more.
+                if record.requests.isEmpty { record.ask(Request(detail: hook.message), at: now) }
+            case "elicitation_complete", "elicitation_response":
+                record.settle(at: now) { $0.call == Self.elicitation }
+            default:
+                break
             }
 
         case .stop:
-            setStatus(&session, .complete, detail: nil, now: now)
+            if hook.backgroundAgents > 0 {
+                // Claude goes back to work on its own when they finish.
+                record.session.command = nil
+                record.resume(at: now)
+                record.session.detail = "Waiting for \(Self.count(hook.backgroundAgents, "background agent"))"
+                record.awaitsBackground = true
+            } else {
+                let left = hook.backgroundTasks
+                record.finish(.complete, detail: left == 0 ? nil : "Done \u{00B7} \(Self.count(left, "task")) still running", at: now)
+            }
 
         case .stopFailure:
-            session.command = nil
-            setStatus(&session, .error, detail: hook.errorText, now: now)
+            record.finish(.error, detail: hook.errorText, at: now)
 
         case .interrupt:
-            setStatus(&session, .idle, detail: nil, now: now)
-
-        case .sessionEnd:
-            break
+            record.finish(.idle, at: now)
         }
-
-        store(session)
+        store(record)
     }
 
-    private func host(for hook: HookEvent) -> AgentHost {
+    /// The agent has got past whatever it was waiting on: a tool ran, or was denied.
+    private func movedOn(_ record: inout Record, _ hook: HookEvent, now: Date) {
+        record.settle(at: now) { request in
+            guard let call = request.call else { return true }
+            guard request.agentID == hook.agentID, call != Self.elicitation else { return false }
+            // Calls run side by side, so only the very call that asked settles it. A
+            // subagent's refusals are not reported, so its next call has to do.
+            return hook.agentID != nil || hook.toolSummary == nil || hook.toolSummary == call || hook.name == .preToolUse
+        }
+        guard hook.agentID == nil, record.flash == nil else { return }
+        // Work after an error, or well after a turn ended, is a turn that began without
+        // a prompt: a retry, or background work reporting back.
+        if record.session.status == .error
+            || record.isOver && now.timeIntervalSince(record.session.statusChangedAt) > 1 {
+            record.resume(at: now)
+        }
+    }
+
+    private static let elicitation = "elicitation"
+
+    private static func count(_ number: Int, _ noun: String) -> String {
+        "\(number) \(noun)\(number == 1 ? "" : "s")"
+    }
+
+    private static func host(for hook: HookEvent) -> AgentHost {
         if hook.kind == .codex { return .codexDesktop }
-        let bundle = hook.env["__CFBundleIdentifier"] ?? ""
-        if bundle.contains("anthropic") { return .claudeDesktop }
-        if hook.env["TERM_PROGRAM"] != nil || hook.env["TERM"] != nil { return .terminal }
-        return .unknown
+        if hook.env["__CFBundleIdentifier"]?.contains("anthropic") == true { return .claudeDesktop }
+        return hook.env["TERM_PROGRAM"] ?? hook.env["TERM"] == nil ? .unknown : .terminal
     }
 
     // MARK: Claude session registry
 
     private mutating func applyRegistry(_ entries: [ClaudeRegistryEntry], now: Date) {
-        var seen: Set<String> = []
-
-        for entry in entries {
-            let id = Self.claudeID(entry.sessionID)
-            seen.insert(id)
-
-            guard entry.isAlive else {
-                retire(id, now: now)
-                continue
-            }
-
-            var session = sessions[id] ?? makeSession(id: id, kind: .claude, now: now)
-            session.pid = entry.pid
-            session.host = entry.host
-            if let host = entry.hostSessionID { session.hostSessionID = host }
-            session.setCwd(entry.cwd)
-            if let name = entry.name, !name.isEmpty { session.title = name }
-            if let effort = entry.effort { session.effort = effort }
-            session.isUltra = entry.isUltra
-
-            // With hooks installed the registry is only a source of metadata. Without them,
-            // busy/idle is the only status signal there is.
-            if !hooked.contains(id) {
-                switch entry.status {
-                case "busy":
-                    if session.status != .question, session.status != .plan {
-                        setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: now)
-                    }
-                    session.lastActivity = now
-                case "idle":
-                    if session.status == .working {
-                        setStatus(&session, .complete, detail: nil, now: now)
-                    }
-                default:
-                    break
-                }
-            }
-            store(session)
-        }
-
+        let live = entries.filter(\.isAlive)
+        let ids = Set(live.map { Self.claudeID($0.sessionID) })
         // Anything the registry listed and has now dropped is gone: the process exited.
         // Sessions it never listed, such as headless runs known only from hooks, end
         // with their own SessionEnd or go stale.
-        for id in order where registered.contains(id) && !seen.contains(id) {
-            retire(id, now: now)
+        for id in order where records[id]?.isRegistered == true && !ids.contains(id) { retire(id) }
+        // A crash leaves its file behind, and the chat may be open in a new process since.
+        for id in entries.filter({ !$0.isAlive }).map({ Self.claudeID($0.sessionID) }) where !ids.contains(id) { retire(id) }
+
+        for entry in live {
+            let id = Self.claudeID(entry.sessionID)
+            var record = records[id] ?? Record(session: AgentSession(id: id, kind: .claude, now: now))
+            record.session.pid = entry.pid
+            record.session.host = entry.host
+            if let host = entry.hostSessionID { record.session.hostSessionID = host }
+            if !record.isHooked { record.session.setCwd(entry.cwd) }
+            if let name = entry.name, !name.isEmpty { record.session.title = name }
+            // The launch arguments are the oldest word on the effort. They are the only
+            // word on ultracode, though, which turns report as plain xhigh.
+            if !record.isRegistered, let effort = entry.effort,
+               !record.hasLiveEffort || (effort == .ultra && record.session.effort == .xhigh) {
+                record.session.setEffort(effort)
+            }
+            record.isRegistered = true
+
+            let status = "\(entry.status) \(entry.statusUpdatedAt?.timeIntervalSince1970 ?? 0)"
+            if status != record.registryStatus {
+                record.registryStatus = status
+                applyRegistryStatus(entry, to: &record, now: now)
+            }
+            store(record)
         }
-        registered = seen
+    }
+
+    private func applyRegistryStatus(_ entry: ClaudeRegistryEntry, to record: inout Record, now: Date) {
+        let at = entry.statusUpdatedAt ?? now
+        if let prompted = entry.promptedAt ?? (entry.status == "busy" ? at : nil), record.dismissedAt != nil {
+            record.wake(at: prompted)
+        }
+        record.quietSince = nil
+
+        switch entry.status {
+        case "busy" where !record.isHooked || record.session.status == .waiting:
+            if !record.isBusy || !record.requests.isEmpty { record.resume(at: at) }
+        case "waiting" where !record.isHooked && record.requests.isEmpty:
+            record.ask(Request(detail: entry.waitingFor == "permission prompt" ? "Needs your approval" : nil), at: at)
+        case "idle" where record.isBusy || !record.requests.isEmpty:
+            if !record.isHooked {
+                record.finish(.complete, at: at)
+            } else if !record.awaitsBackground, let since = entry.statusUpdatedAt, since > record.session.statusChangedAt {
+                // Stop says so when a turn ends well. An interrupted one can say nothing.
+                record.quietSince = now
+            }
+        default:
+            break
+        }
     }
 
     // MARK: Claude transcript
 
-    private mutating func applyTranscript(sessionID: String, signal: TranscriptSignal, now: Date) {
-        let id = Self.claudeID(sessionID)
-        guard var session = sessions[id] else { return }
-        // The timeline is the app's to keep; it changes nothing about the session.
-        if case .activity = signal { return }
+    private mutating func applyTranscript(_ signal: TranscriptSignal, to id: String, at: Date) {
+        guard var record = records[id] else { return }
+        // The first read of a transcript replays its past. Whatever was written before
+        // the session got to where it is now is old news.
+        let isNews = at > record.session.statusChangedAt
 
         switch signal {
-        case .effort(let tier):
-            session.effort = tier
-        case .permissionMode(let mode):
-            session.permissionMode = mode
-            session.planMode = (mode == "plan")
-        case .assistantActivity:
-            session.lastActivity = now
-            if !hooked.contains(id), session.status == .complete || session.status == .idle {
-                setStatus(&session, .working, detail: nil, now: now)
-            }
-        case .askingQuestion(let text):
-            guard !hooked.contains(id) else { break }
-            setStatus(&session, .question, detail: text, now: now)
-        case .planReady:
-            guard !hooked.contains(id) else { break }
-            setStatus(&session, .plan, detail: "Plan ready for review", now: now)
-        case .apiError(let text):
-            setStatus(&session, .error, detail: text, now: now)
-            session.flashRevertAt = now.addingTimeInterval(errorFlashDuration)
-        case .commandFinished(let name, let at):
-            // The first read of a transcript replays its past, so only an end written
-            // after this command started can be this command's.
-            guard let command = session.command, (at ?? now) > command.startedAt else { break }
-            finishCommand(&session, named: name, now: now)
         case .activity:
-            break
+            // The timeline is the app's to keep; it changes nothing about the session.
+            return
+        case .effort(let tier):
+            record.session.setEffort(tier)
+            record.hasLiveEffort = true
+        case .permissionMode(let mode):
+            record.session.permissionMode = mode
+            record.setMode(plan: mode == "plan", at: at)
+        case .assistantActivity:
+            record.session.lastActivity = max(record.session.lastActivity, at)
+            if record.isOver, at.timeIntervalSince(record.session.statusChangedAt) > 1 { record.resume(at: at) }
+        case .askingQuestion(let text):
+            if isNews, !record.isHooked { record.ask(Request(call: "", detail: text), at: at) }
+        case .planReady:
+            if isNews, !record.isHooked { record.ask(Request(call: "", status: .plan, detail: "Plan ready for review"), at: at) }
+        case .toolFinished(let rejected):
+            // No hook says that the user turned a call down in Claude itself.
+            if isNews, rejected || !record.isHooked { record.settle(at: at) { $0.agentID == nil } }
+        case .interrupted:
+            // Claude can go idle in the registry a moment before it writes this down.
+            if at > record.session.statusChangedAt.addingTimeInterval(-2), record.session.status != .waiting {
+                record.finish(.idle, at: at)
+            }
+        case .apiError(let text):
+            if isNews || record.session.status == .error { record.finish(.error, detail: text, at: at) }
+        case .commandFinished(let name):
+            guard let command = record.session.command, at > command.startedAt else { return }
+            record.finishCommand(name, at: at)
         }
-        store(session)
+        store(record)
     }
 
     // MARK: Codex
 
-    private mutating func applyCodex(_ event: CodexEvent, now: Date) {
-        let id = Self.codexID(event.threadID)
-        var session = sessions[id] ?? makeSession(id: id, kind: .codex, now: now)
-        session.host = .codexDesktop
-        session.lastActivity = event.at
+    private mutating func applyCodex(_ event: CodexEvent) {
+        let id = Self.codexID(event.threadID), at = event.at
+        var record = records[id] ?? Record(session: AgentSession(id: id, kind: .codex, now: at))
+        record.session.host = .codexDesktop
+        record.session.lastActivity = max(record.session.lastActivity, at)
+
+        /// The agent is getting on with it: a question or an error is behind it. This
+        /// never restarts a finished turn, since Codex keeps writing after one ends.
+        func carryOn() {
+            guard at >= record.session.statusChangedAt else { return }
+            record.settle(at: at) { $0.call != Self.openQuestion }
+            if record.session.status == .waiting || record.session.status == .error, record.flash == nil { record.resume(at: at) }
+        }
 
         switch event.kind {
         case .discovered(let cwd, let title):
-            session.setCwd(cwd)
-            if let title, !title.isEmpty { session.title = title }
-
+            record.session.setCwd(cwd)
+            if let title, !title.isEmpty { record.session.title = title }
         case .turnContext(let effort, let planMode, let sandbox):
-            if let effort {
-                session.effort = effort
-                session.isUltra = (effort == .ultra)
-            }
-            session.planMode = planMode
-            if let sandbox { session.permissionMode = sandbox }
-            if planMode, session.status == .working {
-                setStatus(&session, .plan, detail: nil, now: event.at)
-            }
-
+            if let effort { record.session.setEffort(effort) }
+            if let sandbox { record.session.permissionMode = sandbox }
+            record.setMode(plan: planMode, at: at)
         case .taskStarted:
-            setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: event.at)
-
+            record.wake(at: at)
+            record.resume(at: at)
         case .taskComplete:
-            setStatus(&session, .complete, detail: nil, now: event.at)
-
+            record.finish(.complete, at: at)
         case .turnAborted:
-            setStatus(&session, .idle, detail: nil, now: event.at)
-
+            record.finish(.idle, at: at)
         case .approvalRequest(let detail):
-            setStatus(&session, .question, detail: detail.map { "Needs approval: \($0)" }, now: event.at)
-
+            record.ask(Request(call: detail, detail: detail.map { "Needs approval: \($0)" }), at: at)
         case .userInputRequest(let detail):
-            setStatus(&session, .question, detail: detail, now: event.at)
-
+            record.ask(Request(call: "", detail: detail), at: at)
+        case .openQuestion(let detail):
+            record.ask(Request(call: Self.openQuestion, detail: detail), at: at)
         case .streamError(let text):
-            setStatus(&session, .error, detail: text, now: event.at)
-
+            record.finish(.error, detail: text, at: at)
         case .activity:
-            if session.status == .complete || session.status == .idle {
-                setStatus(&session, .working, detail: nil, now: event.at)
-            }
-
-        case .message:
-            break
-
+            carryOn()
         case .toolCall(let detail):
-            if session.status == .complete || session.status == .idle {
-                setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: event.at)
-            }
-            if session.status == .working || session.status == .plan { session.detail = detail }
+            carryOn()
+            record.note(detail)
+        case .message(let item):
+            if item.kind == .prompt { record.settle(at: at) { $0.call == Self.openQuestion } }
         }
-        store(session)
+        store(record)
     }
 
-    // MARK: - Timers
+    private static let openQuestion = "open question"
 
-    /// Advances time. Returns the ids that finished retiring and can be dropped.
+    // MARK: - Time
+
+    private enum Due { case flashOver, interrupted, silent, stale, done }
+
+    private func due(_ record: Record) -> [(at: Date, what: Due)] {
+        let session = record.session
+        guard !session.isRetiring, session.status != .waiting else { return [] }
+        var due: [(Date, Due)] = []
+        if let flash = record.flash { due.append((flash.until, .flashOver)) }
+        if let since = record.quietSince { due.append((since.addingTimeInterval(quietTimeout), .interrupted)) }
+        if session.command != nil || record.awaitsBackground {
+            due.append((session.lastActivity.addingTimeInterval(commandTimeout), .silent))
+        }
+        if record.isOver { due.append((session.statusChangedAt.addingTimeInterval(retireCompletedAfter), .done)) }
+        if !record.isRegistered || session.status == .error {
+            due.append((session.lastActivity.addingTimeInterval(retireStaleAfter), .stale))
+        }
+        return due
+    }
+
+    /// When `tick` next has something to do.
+    var nextDue: Date? { records.values.flatMap { due($0).map(\.at) }.min() }
+
+    /// Does whatever has come due. Returns the ids that started retiring.
     @discardableResult
     mutating func tick(now: Date = Date()) -> [String] {
         var retired: [String] = []
-
         for id in order {
-            guard var session = sessions[id] else { continue }
-
-            if let revert = session.flashRevertAt, now >= revert, session.status == .error {
-                session.flashRevertAt = nil
-                setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: now)
-                store(session)
-                continue
+            guard var record = records[id] else { continue }
+            for (at, what) in due(record) where at <= now {
+                switch what {
+                case .flashOver:
+                    let flash = record.flash
+                    record.resume(at: now)
+                    record.session.detail = flash?.detail
+                    // The turn was never really interrupted, so its clock runs on.
+                    if let since = flash?.since { record.session.statusChangedAt = since }
+                case .interrupted:
+                    record.finish(.idle, at: now)
+                case .silent:
+                    if record.awaitsBackground {
+                        record.finish(.complete, at: now)
+                    } else if let name = record.session.command?.name {
+                        record.finishCommand(name, at: now)
+                    }
+                case .stale, .done:
+                    record.isParked = true
+                    record.session.isRetiring = true
+                    if !retired.contains(id) { retired.append(id) }
+                }
             }
-
-            if session.status == .complete || session.status == .idle,
-               now.timeIntervalSince(session.statusChangedAt) > retireCompletedAfter {
-                retire(id, now: now)
-                retired.append(id)
-                continue
-            }
-
-            if let command = session.command, now.timeIntervalSince(session.lastActivity) > commandTimeout {
-                finishCommand(&session, named: command.name, now: now)
-                store(session)
-            }
-
-            if now.timeIntervalSince(session.lastActivity) > retireStaleAfter {
-                retire(id, now: now)
-                retired.append(id)
-            }
+            records[id] = record
         }
         return retired
     }
 
+    // MARK: - From the island
+
     /// The user answered, or sent a message, from the island. Claude is back at work,
     /// though a message that wakes it arrives with no UserPromptSubmit to say so.
     mutating func noteReplySent(id: String, now: Date = Date()) {
-        guard var session = sessions[id], !session.isRetiring else { return }
-        setStatus(&session, session.planMode ? .plan : .working, detail: nil, now: now)
-        store(session)
+        guard records[id]?.session.isRetiring == false else { return }
+        records[id]?.resume(at: now)
     }
 
-    /// Removes a retiring session once its animation has played.
-    mutating func drop(id: String) {
-        sessions.removeValue(forKey: id)
-        order.removeAll { $0 == id }
-        hooked.remove(id)
-        registered.remove(id)
-    }
-
-    /// Forgets a session the user dismissed by hand.
+    /// Hides a session until the user next sends it a message.
     mutating func dismiss(id: String, now: Date = Date()) {
-        retire(id, now: now)
+        records[id]?.dismissedAt = now
+        records[id]?.session.isRetiring = true
+    }
+
+    /// Removes a retiring session once its animation has played. One that is only put
+    /// away keeps what is known about it, ready to come back.
+    mutating func drop(id: String) {
+        guard var record = records[id], record.isParked || record.dismissedAt != nil else {
+            records[id] = nil
+            order.removeAll { $0 == id }
+            return
+        }
+        record.session.isRetiring = false
+        record.session.status = .waiting
+        record.isParked = false
+        records[id] = record
     }
 
     /// Sends every session of one kind back into the notch, as when watching it is
     /// switched off.
-    mutating func retireAll(kind: AgentKind, now: Date = Date()) {
-        for id in order where sessions[id]?.kind == kind {
-            retire(id, now: now)
-        }
+    mutating func retireAll(kind: AgentKind) {
+        for id in order where records[id]?.session.kind == kind { retire(id) }
     }
 
     /// Drops the sessions of one kind that are already on their way out, so a fresh
     /// scan can bring them straight back rather than landing on a retiring session.
     mutating func dropRetiring(kind: AgentKind) {
-        for id in order where sessions[id]?.kind == kind && sessions[id]?.isRetiring == true {
-            drop(id: id)
-        }
+        for id in order where records[id]?.session.kind == kind && records[id]?.session.isRetiring == true { drop(id: id) }
     }
 
-    // MARK: - Helpers
-
-    private mutating func makeSession(id: String, kind: AgentKind, now: Date) -> AgentSession {
-        AgentSession(id: id, kind: kind, now: now)
+    private mutating func store(_ record: Record) {
+        let id = record.session.id
+        if records[id] == nil { order.append(id) }
+        records[id] = record
     }
 
-    /// Notes a slash command starting, keeping the one already running if this is
-    /// the same command reported twice: UserPromptExpansion, then UserPromptSubmit.
-    private func startCommand(_ session: inout AgentSession, name: String, now: Date) {
-        guard session.command?.name != name else { return }
-        session.command = SlashCommand(name: name, startedAt: now)
-    }
-
-    /// Ends a slash command. One typed at an idle prompt leaves the session done;
-    /// one that ran inside a turn hands back to the turn.
-    private mutating func finishCommand(_ session: inout AgentSession, named name: String, now: Date) {
-        guard let command = session.command, command.name == name else { return }
-        session.command = nil
-        guard session.status == .working || session.status == .plan else { return }
-        if command.endsTurn {
-            setStatus(&session, .complete, detail: nil, now: now)
-        } else {
-            session.detail = nil
-        }
-    }
-
-    private mutating func store(_ session: AgentSession) {
-        if sessions[session.id] == nil { order.append(session.id) }
-        sessions[session.id] = session
-    }
-
-    private mutating func setStatus(
-        _ session: inout AgentSession,
-        _ status: AgentStatus,
-        detail: String?,
-        now: Date
-    ) {
-        if session.status != status {
-            session.status = status
-            session.statusChangedAt = now
-        }
-        session.detail = detail
-        session.lastActivity = now
-        if status != .error { session.flashRevertAt = nil }
-        // However the turn ended, nothing it started is still running.
-        if status == .complete || status == .idle { session.command = nil }
-    }
-
-    private mutating func retire(_ id: String, now: Date) {
-        guard var session = sessions[id], !session.isRetiring else { return }
-        session.isRetiring = true
-        session.statusChangedAt = now
-        sessions[id] = session
+    /// The session is gone for good, hidden or not.
+    private mutating func retire(_ id: String) {
+        guard let status = records[id]?.session.status else { return }
+        records[id]?.dismissedAt = nil
+        records[id]?.isParked = false
+        // Nobody would see it leave.
+        if status == .waiting { drop(id: id) } else { records[id]?.session.isRetiring = true }
     }
 }

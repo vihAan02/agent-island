@@ -165,11 +165,11 @@ struct CommandTests {
         reducer.apply(hook(.preCompact, trigger: "manual"), now: at(100))
 
         // A first read replays an old compaction.
-        reducer.apply(.claudeTranscript(sessionID: "s1", signal: .commandFinished(name: "compact", at: at(-3600))), now: at(101))
+        reducer.apply(.claudeTranscript(sessionID: "s1", signal: .commandFinished("compact"), at: at(-3600)), now: at(101))
         #expect(reducer.session(id: id)?.isRunningCommand == true)
 
         // A cancelled one is written as a local_command line.
-        reducer.apply(.claudeTranscript(sessionID: "s1", signal: .commandFinished(name: "compact", at: at(130))), now: at(130))
+        reducer.apply(.claudeTranscript(sessionID: "s1", signal: .commandFinished("compact"), at: at(130)), now: at(130))
         #expect(reducer.session(id: id)?.command == nil)
         #expect(reducer.session(id: id)?.status == .complete)
     }
@@ -193,26 +193,16 @@ struct CommandTests {
             {"type":"system","subtype":"compact_boundary","content":"Conversation compacted",
              "timestamp":"2026-09-23T13:14:50.125Z","compactMetadata":{"trigger":"manual"}}
             """
-        let signals = ClaudeTranscriptWatcher.signals(in: Data(boundary.utf8))
-        let ends = signals.compactMap { signal -> (String, Date?)? in
-            if case .commandFinished(let name, let at) = signal { (name, at) } else { nil }
-        }
-        guard let (name, at) = ends.first else {
-            Issue.record("no end signal in \(signals)")
-            return
-        }
-        #expect(signals.contains(.activity(ActivityItem(kind: .note, text: "Conversation compacted", at: at))))
-        #expect(name == "compact")
-        #expect(at == CodexRolloutParser.timestamp("2026-09-23T13:14:50.125Z"))
+        let (signals, at) = ClaudeTranscript.read(Data(boundary.utf8))
+        #expect(at == Timestamp.parse("2026-09-23T13:14:50.125Z") && at != nil)
+        #expect(signals == [.activity(ActivityItem(kind: .note, text: "Conversation compacted", at: at)), .commandFinished("compact")])
 
         let cancelled = """
             {"type":"system","subtype":"local_command","timestamp":"2026-09-23T13:20:14.746Z",
              "content":"<local-command-stderr>Compaction canceled.</local-command-stderr>",
              "commandRun":{"command":"compact","args":""}}
             """
-        #expect(ClaudeTranscriptWatcher.signals(in: Data(cancelled.utf8)).contains {
-            if case .commandFinished("compact", _) = $0 { true } else { false }
-        })
+        #expect(ClaudeTranscript.read(Data(cancelled.utf8)).signals == [.commandFinished("compact")])
     }
 
     @Test("Hooks from an older version get the new entries added")

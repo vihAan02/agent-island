@@ -1,107 +1,45 @@
 import Darwin
-import Foundation
 
 /// Reads another process's argument vector with `sysctl(KERN_PROCARGS2)`.
 ///
-/// This is how the effort level and the ultracode flag are recovered for a Claude
-/// session: the desktop app launches the CLI with `--effort xhigh` and, when
-/// ultracode is on, `--settings {"ultracode":true,...}`.
+/// This is how the effort a Claude session was launched with is recovered: the desktop
+/// app runs the CLI with `--effort xhigh`, and with `--ultracode` or
+/// `--settings {"ultracode":true,...}` when ultracode is on.
 enum ProcessArgs {
-    static func isAlive(pid: Int32) -> Bool {
-        if kill(pid, 0) == 0 { return true }
-        return errno == EPERM
-    }
+    static func isAlive(pid: Int32) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
 
     /// The full argument list, or nil when the process is gone or not readable.
     static func arguments(pid: Int32) -> [String]? {
+        var mib = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
-        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-
-        if sysctl(&mib, 3, nil, &size, nil, 0) != 0 || size == 0 { return nil }
-        var buffer = [CChar](repeating: 0, count: size)
-        if sysctl(&mib, 3, &buffer, &size, nil, 0) != 0 { return nil }
-        guard size > MemoryLayout<CInt>.size else { return nil }
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return nil }
 
         // Layout: argc (CInt), the executable path, padding NULs, then argc C strings.
-        var argc: CInt = 0
-        withUnsafeMutableBytes(of: &argc) { destination in
-            buffer.withUnsafeBytes { source in
-                destination.copyMemory(from: UnsafeRawBufferPointer(rebasing: source[0..<MemoryLayout<CInt>.size]))
-            }
-        }
-        guard argc > 0 else { return nil }
-
-        let bytes = buffer.prefix(size).map { UInt8(bitPattern: $0) }
-        var index = MemoryLayout<CInt>.size
-
-        // Skip the executable path and any padding after it.
-        while index < bytes.count, bytes[index] != 0 { index += 1 }
-        while index < bytes.count, bytes[index] == 0 { index += 1 }
-
-        var arguments: [String] = []
-        var current: [UInt8] = []
-        while index < bytes.count, arguments.count < Int(argc) {
-            let byte = bytes[index]
-            if byte == 0 {
-                arguments.append(String(decoding: current, as: UTF8.self))
-                current.removeAll(keepingCapacity: true)
-            } else {
-                current.append(byte)
-            }
-            index += 1
-        }
-        return arguments
+        let count = bytes.withUnsafeBytes { Int($0.load(as: CInt.self)) }
+        return bytes[4..<size].drop { $0 != 0 }.drop { $0 == 0 }
+            .split(separator: 0, maxSplits: count, omittingEmptySubsequences: false)
+            .prefix(count).map { String(decoding: $0, as: UTF8.self) }
     }
 
-    /// What the command line says about a Claude session.
-    struct ClaudeLaunchInfo: Sendable, Equatable {
+    /// The effort a Claude command line asks for.
+    static func claudeEffort(in arguments: [String]) -> EffortTier? {
         var effort: EffortTier?
-        var isUltra: Bool
-        var model: String?
-    }
-
-    static func claudeLaunchInfo(pid: Int32) -> ClaudeLaunchInfo {
-        guard let arguments = arguments(pid: pid) else {
-            return ClaudeLaunchInfo(effort: nil, isUltra: false, model: nil)
+        for (flag, value) in zip(arguments, arguments.dropFirst() + [""]) {
+            if flag == "--ultracode" || flag.replacing(" ", with: "").contains("\"ultracode\":true") { return .ultra }
+            if flag == "--effort" { effort = EffortTier.parse(value) }
+            if flag.hasPrefix("--effort=") { effort = EffortTier.parse(String(flag.dropFirst(9))) }
         }
-        return parseClaudeLaunchInfo(arguments)
+        return effort
     }
 
-    /// Split out so it can be tested without a live process.
-    static func parseClaudeLaunchInfo(_ arguments: [String]) -> ClaudeLaunchInfo {
-        var effort: EffortTier?
-        var model: String?
-        var isUltra = false
-
-        for (index, argument) in arguments.enumerated() {
-            if argument == "--effort", index + 1 < arguments.count {
-                effort = EffortTier.parse(arguments[index + 1])
-            } else if argument.hasPrefix("--effort=") {
-                effort = EffortTier.parse(String(argument.dropFirst("--effort=".count)))
-            } else if argument == "--model", index + 1 < arguments.count {
-                model = arguments[index + 1]
-            } else if argument.hasPrefix("--model=") {
-                model = String(argument.dropFirst("--model=".count))
-            }
-
-            // `--settings {"ultracode":true,...}` arrives as one JSON argument.
-            if argument.contains("\"ultracode\"") {
-                let compact = argument.replacingOccurrences(of: " ", with: "")
-                if compact.contains("\"ultracode\":true") { isUltra = true }
-            } else if argument == "--ultracode" {
-                isUltra = true
-            }
-        }
-        return ClaudeLaunchInfo(effort: effort, isUltra: isUltra, model: model)
-    }
-
-    /// Walks up the parent chain, used to find the terminal that owns a CLI session.
+    /// Used to find the terminal that owns a CLI session.
     static func parentPID(of pid: Int32) -> Int32? {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
-        let parent = info.kp_eproc.e_ppid
-        return parent > 0 ? parent : nil
+        var mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0, info.kp_eproc.e_ppid > 0 else { return nil }
+        return info.kp_eproc.e_ppid
     }
 }

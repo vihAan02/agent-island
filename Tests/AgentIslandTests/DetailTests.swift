@@ -68,6 +68,7 @@ struct DetailTests {
         let patch = "*** Begin Patch\n*** Update File: src/resume/main.tex\n@@\n-a\n+b\n*** End Patch"
         #expect(CodexRolloutParser.describeToolCall(name: "apply_patch", input: patch) == "Edit(main.tex)")
 
+        #expect(CodexRolloutParser.describeToolCall(name: "exec", input: "await load(\"run\")(`git status`)") == "Run(git status)")
         #expect(CodexRolloutParser.describeToolCall(name: "wait_agent", input: "{}") == nil, "bookkeeping says nothing")
     }
 
@@ -95,6 +96,6 @@ struct DetailTests {
     @Test("The transcript reports the permission mode")
     func transcriptMode() {
         let line = Data(#"{"type":"user","permissionMode":"plan","message":{"content":"hi"}}"#.utf8)
-        #expect(ClaudeTranscriptWatcher.signals(in: line).contains(.permissionMode("plan")))
+        #expect(ClaudeTranscript.read(line).signals.contains(.permissionMode("plan")))
     }
 }

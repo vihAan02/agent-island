@@ -1,70 +1,38 @@
 import Foundation
 
-/// Follows append-only JSONL files (Claude transcripts, Codex rollouts).
+/// Reads append-only JSONL files (Claude transcripts, Codex rollouts) as they grow.
 ///
-/// Remembers a byte offset per file, hands back whole lines only, and keeps any
-/// half-written trailing line until the rest of it lands.
-struct FileTailer: Sendable {
+/// Remembers how far it got in each file, hands back whole lines only, and keeps any
+/// half-written last line until the rest of it lands.
+struct FileTailer {
     /// How much of an already-large file to read the first time it is seen.
-    var initialTailBytes: Int = 256 * 1024
+    static let firstRead: UInt64 = 1 << 20
 
-    private var offsets: [String: UInt64] = [:]
-    private var partials: [String: Data] = [:]
+    private var files: [String: (offset: UInt64, partial: Data)] = [:]
 
-    init() {}
-
-    func hasSeen(_ path: String) -> Bool { offsets[path] != nil }
-
-    /// Resets a file, for example when it was truncated or replaced.
-    mutating func forget(_ path: String) {
-        offsets.removeValue(forKey: path)
-        partials.removeValue(forKey: path)
-    }
-
-    /// Returns whole lines appended since the last call.
-    ///
-    /// - Parameter readFromStart: for a file seen for the first time, read all of it
-    ///   (capped by `initialTailBytes`) instead of only what arrives from now on.
-    mutating func newLines(at path: String, readFromStart: Bool) -> [Data] {
-        guard let handle = FileHandle(forReadingAtPath: path) else {
-            forget(path)
+    /// Whole lines added since the last call. A file seen for the first time is read
+    /// from the start, or its last stretch if it is large, unless told otherwise.
+    mutating func newLines(at path: String, readFromStart: Bool = true) -> [Data] {
+        guard let handle = FileHandle(forReadingAtPath: path), let size = try? handle.seekToEnd() else {
+            files[path] = nil
             return []
         }
-        defer { try? handle.close() }
-
-        let size = (try? handle.seekToEnd()) ?? 0
-        var offset = offsets[path] ?? {
-            guard readFromStart else { return size }
-            return size > UInt64(initialTailBytes) ? size - UInt64(initialTailBytes) : 0
-        }()
-
+        var (offset, partial) = files[path] ?? (readFromStart ? size - min(size, Self.firstRead) : size, Data())
         // The file was replaced or truncated.
-        if offset > size {
-            offset = 0
-            partials[path] = nil
-        }
-        guard offset < size else {
-            offsets[path] = offset
-            return []
-        }
+        if offset > size { (offset, partial) = (0, Data()) }
 
         try? handle.seek(toOffset: offset)
-        let chunk = (try? handle.read(upToCount: Int(size - offset))) ?? Data()
-        offsets[path] = size
+        partial.append((try? handle.read(upToCount: Int(size - offset))) ?? Data())
+        // A first read can begin inside a line. That fragment is not valid JSON, and
+        // every parser here skips lines it cannot decode.
+        var lines = partial.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+        files[path] = (size, Data(lines.removeLast()))
+        return lines.filter { !$0.isEmpty }
+    }
 
-        var buffer = partials[path] ?? Data()
-        buffer.append(chunk)
-
-        var lines: [Data] = []
-        var start = buffer.startIndex
-        while let newline = buffer[start...].firstIndex(of: 0x0A) {
-            let line = buffer[start..<newline]
-            if !line.isEmpty { lines.append(Data(line)) }
-            start = buffer.index(after: newline)
-        }
-        partials[path] = start < buffer.endIndex ? Data(buffer[start...]) : Data()
-        // A first read that starts mid-file can begin inside a line. That fragment is
-        // not valid JSON, and every parser here skips lines it cannot decode.
-        return lines
+    /// The first line of a file, however far the reading has got.
+    static func firstLine(of path: String) -> Data? {
+        guard let head = try? FileHandle(forReadingAtPath: path)?.read(upToCount: Int(firstRead)) else { return nil }
+        return head.firstIndex(of: UInt8(ascii: "\n")).map { head[..<$0] }
     }
 }

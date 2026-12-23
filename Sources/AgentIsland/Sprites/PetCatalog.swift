@@ -104,12 +104,15 @@ struct PetCatalog: Sendable {
         var imagePath: String
     }
 
+    /// The archive the installed Codex app keeps its pets in.
+    static let appArchive = IslandPaths.codexArchives.first(where: FileManager.default.fileExists) ?? IslandPaths.codexArchives[0]
+
     private let asarPath: String
     private let petsDirectory: String
     private let cacheDirectory: String
 
     init(
-        asarPath: String = IslandPaths.chatGPTAsar,
+        asarPath: String = PetCatalog.appArchive,
         petsDirectory: String = IslandPaths.codexPets,
         cacheDirectory: String = IslandPaths.cacheDirectory
     ) {
@@ -136,6 +139,7 @@ struct PetCatalog: Sendable {
                 guard name.hasSuffix(".webp"), let range = name.range(of: "-spritesheet-v") else { return nil }
                 return String(name[name.startIndex..<range.lowerBound])
             }
+            .reduce(into: Set<String>()) { $0.insert($1) }
             .sorted()
     }
 
@@ -171,10 +175,13 @@ struct PetCatalog: Sendable {
     private func extractBuiltIn(petID: String) -> String? {
         guard let reader = AsarReader(path: asarPath) else { return nil }
 
-        let assets = reader.names(inDirectory: "webview/assets")
-        guard let name = assets.first(where: {
+        // Each pet also has a small one-row sheet named the same way, so the biggest
+        // file is the one to use.
+        let sheets = reader.names(inDirectory: "webview/assets").filter {
             $0.hasPrefix("\(petID)-spritesheet-v") && $0.hasSuffix(".webp")
-        }) else { return nil }
+        }
+        func size(_ name: String) -> Int { reader.entry(at: "webview/assets/\(name)")?.size ?? 0 }
+        guard let name = sheets.max(by: { size($0) < size($1) }) else { return nil }
 
         IslandPaths.ensureDirectory(cacheDirectory)
         let cached = (cacheDirectory as NSString).appendingPathComponent(name)
