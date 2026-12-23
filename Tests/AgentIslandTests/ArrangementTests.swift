@@ -89,7 +89,7 @@ struct SpringMotionTests {
 
     @Test("An underdamped spring overshoots, like the Dynamic Island")
     func overshoots() {
-        let spring = SpringMotion(from: 0, to: 100, velocity: 0, start: start, tuning: .drop)
+        let spring = SpringMotion(from: 0, to: 100, velocity: 0, start: start, tuning: .emerge)
         let peak = stride(from: 0.0, through: 1.5, by: 0.01).map { spring.value(at: at($0)) }.max() ?? 0
         #expect(peak > 101, "it should swing past the target")
         #expect(peak < 130, "but not wildly")

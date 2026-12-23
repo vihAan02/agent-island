@@ -81,13 +81,32 @@ struct MotionTests {
     }
 
     @Test("Every spring ends without a visible last step, however far it goes", arguments: [
-        SpringMotion.Tuning.emerge, .retract, .reflow, .drop, .hover, .cardOpen, .details, .cardClose,
+        SpringMotion.Tuning.emerge, .retract, .reflow, .hover, .cardOpen, .cardClose,
     ])
     func settlesSmoothly(tuning: SpringMotion.Tuning) {
         let spring = SpringMotion(from: 0, to: 320, velocity: 0, start: start, tuning: tuning)
         let end = spring.settlesAt.addingTimeInterval(-1e-4)
         #expect(abs(spring.value(at: end) - 320) < 0.5, "less than a pixel on a Retina display")
         #expect(spring.value(at: spring.settlesAt) == 320)
+    }
+
+    /// How far along the round circle of a real Dynamic Island was, by seconds since it set
+    /// off, read off the frames of a recording of the iPhone 17 simulator (iOS 27).
+    private static let recorded: [(tuning: SpringMotion.Tuning, places: [(seconds: Double, progress: Double)])] = [
+        (.emerge, [(0.049, 0.081), (0.1, 0.366), (0.15, 0.618), (0.2, 0.805), (0.25, 0.927), (0.3, 0.992), (0.4, 1.049), (0.55, 1.033)]),
+        (.retract, [(0.03, 0.057), (0.06, 0.195), (0.09, 0.366), (0.12, 0.528), (0.15, 0.675), (0.18, 0.797)]),
+        (.reflow, [(0.15, 0.625), (0.2, 0.792), (0.25, 0.903), (0.3, 0.958), (0.4, 1), (0.551, 0.986)]),
+        (.cardOpen, [(0.05, 0.148), (0.101, 0.404), (0.15, 0.632), (0.201, 0.799), (0.25, 0.907), (0.299, 0.962), (0.396, 1)]),
+        (.cardClose, [(0.05, 0.157), (0.1, 0.411), (0.15, 0.64), (0.199, 0.809), (0.249, 0.914), (0.301, 0.971), (0.403, 0.994)]),
+    ]
+
+    @Test("Moves as the Dynamic Island does", arguments: recorded.indices)
+    func followsTheRecording(index: Int) {
+        let (tuning, places) = Self.recorded[index]
+        let spring = SpringMotion(from: 0, to: 1, velocity: 0, start: start, tuning: tuning)
+        for place in places {
+            #expect(abs(spring.value(at: at(place.seconds)) - place.progress) < 0.04, "after \(place.seconds) s")
+        }
     }
 
     @Test("A hidden circle moves unseen; one that is out glides")
