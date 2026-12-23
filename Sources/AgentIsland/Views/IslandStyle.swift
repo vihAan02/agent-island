@@ -33,7 +33,7 @@ enum IslandStyle {
     static func ring(for session: AgentSession) -> Color {
         if session.isRunningCommand { return command }
         return switch session.status {
-        case .working: session.effectiveEffort == .ultra ? ultra : brand(session.kind)
+        case .working: session.effort == .ultra ? ultra : brand(session.kind)
         case .question: question
         case .plan: plan
         case .error: error

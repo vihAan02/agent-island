@@ -19,19 +19,18 @@ enum ChatPaster {
         case copied(String)
     }
 
-    static let claudeBundleID = "com.anthropic.claudefordesktop"
+    private static let claudeBundleID = "com.anthropic.claudefordesktop"
 
     /// Whether macOS lets this app read other apps' windows and press keys in them.
     static var isAllowed: Bool { AXIsProcessTrusted() }
 
     /// Shows macOS's own prompt, which leads to Privacy & Security > Accessibility.
     static func requestPermission() {
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
     static func deliver(_ text: String, to session: AgentSession, send: Bool) async -> Outcome {
-        guard let link = SessionOpener.claudeLink(for: session) else {
+        guard let link = session.claudeAppLink else {
             return copy(text, because: "Couldn't find this chat in the Claude app")
         }
         guard isAllowed else {
@@ -64,10 +63,8 @@ enum ChatPaster {
         guard before.isEmpty else { return .pasted("Claude's box already had text, so it's pasted but not sent") }
         // Only send what is actually in the box now.
         if let after = string(box, kAXValueAttribute) {
-            let start = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24))
-            let flatAfter = after.replacingOccurrences(of: "\n", with: " ")
-            let flatStart = start.replacingOccurrences(of: "\n", with: " ")
-            guard flatAfter.contains(flatStart) else {
+            let start = text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24)
+            guard after.replacing("\n", with: " ").contains(start.replacing("\n", with: " ")) else {
                 return .pasted("Pasted, but couldn't confirm it, so it wasn't sent")
             }
         }

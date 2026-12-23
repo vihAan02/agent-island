@@ -231,7 +231,7 @@ struct IslandCanvas: View {
         var light = context
         light.opacity *= isActive ? 1 : 0.25
 
-        let tier = session.effectiveEffort
+        let tier = session.effort
         let ringRect = rect.insetBy(dx: 1.1, dy: 1.1)
 
         switch tier {
@@ -264,7 +264,7 @@ struct IslandCanvas: View {
                 to: (start + spec.arc).truncatingRemainder(dividingBy: 1)
             )
             // Two passes: a faint wide one for the glow, a bright thin one on top.
-            if tier >= .high {
+            if ![.low, .medium].contains(tier) {
                 context.stroke(arc, with: .color(color.opacity(spec.opacity * 0.25)), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
             }
             context.stroke(arc, with: .color(color.opacity(spec.opacity)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))

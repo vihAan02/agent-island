@@ -1,21 +1,18 @@
 import Foundation
 
 /// Which agent a session belongs to.
-enum AgentKind: String, Codable, Sendable, CaseIterable {
-    case claude
-    case codex
+enum AgentKind: String, Sendable, CaseIterable {
+    case claude, codex
+
+    var name: String { self == .claude ? "Claude" : "Codex" }
 }
 
 /// Where the session is being driven from. Decides what a click on the circle opens.
-enum AgentHost: String, Codable, Sendable {
-    case claudeDesktop
-    case codexDesktop
-    case terminal
-    case unknown
+enum AgentHost: Sendable {
+    case claudeDesktop, codexDesktop, terminal, unknown
 }
 
-/// The ring states from the plan.
-enum AgentStatus: String, Codable, Sendable, CaseIterable {
+enum AgentStatus: String, Sendable, CaseIterable {
     /// Discovered but has not run a turn yet. No circle is shown.
     case waiting
     case working
@@ -25,18 +22,11 @@ enum AgentStatus: String, Codable, Sendable, CaseIterable {
     case plan
     case error
     case complete
-    /// Finished a while ago, or aborted. The circle dims before it retracts.
+    /// Interrupted. The circle dims.
     case idle
 
-    /// Statuses that are worth the user's attention, so the circle never auto-retracts.
-    var demandsAttention: Bool {
-        self == .question || self == .error || self == .plan
-    }
-
-    /// Statuses that mean a circle belongs on screen.
-    var isOnStage: Bool {
-        self != .waiting
-    }
+    /// Statuses that are worth the user's attention, so the circle never tucks away.
+    var demandsAttention: Bool { self == .question || self == .error || self == .plan }
 }
 
 /// Effort tiers, unified across both agents.
@@ -44,51 +34,18 @@ enum AgentStatus: String, Codable, Sendable, CaseIterable {
 /// Claude reports low/medium/high/xhigh/max, plus a separate ultracode flag that
 /// means "xhigh + dynamic workflows". Codex reports minimal/low/medium/high/xhigh/ultra.
 /// Both top tiers land on `.ultra`, which is the one that gets the aurora.
-enum EffortTier: String, Codable, Sendable, CaseIterable, Comparable {
-    case low
-    case medium
-    case high
-    case xhigh
-    case max
-    case ultra
-
-    static func < (a: EffortTier, b: EffortTier) -> Bool {
-        a.rank < b.rank
-    }
-
-    private var rank: Int {
-        switch self {
-        case .low: 0
-        case .medium: 1
-        case .high: 2
-        case .xhigh: 3
-        case .max: 4
-        case .ultra: 5
-        }
-    }
+enum EffortTier: String, Sendable, CaseIterable {
+    case low, medium, high, xhigh, max, ultra
 
     /// Parses the level string either agent reports.
     static func parse(_ raw: String?) -> EffortTier? {
-        guard let raw = raw?.lowercased(), !raw.isEmpty else { return nil }
-        switch raw {
-        case "minimal", "none", "low": return .low
-        case "medium", "default": return .medium
-        case "high": return .high
-        case "xhigh", "extra_high", "extrahigh": return .xhigh
-        case "max", "maximum": return .max
-        case "ultra", "ultracode": return .ultra
-        default: return nil
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .low: "low"
-        case .medium: "medium"
-        case .high: "high"
-        case .xhigh: "xhigh"
-        case .max: "max"
-        case .ultra: "ultra"
+        switch raw?.lowercased() {
+        case "minimal", "none": .low
+        case "default": .medium
+        case "extra_high", "extrahigh": .xhigh
+        case "maximum": .max
+        case "ultracode": .ultra
+        case let raw: raw.flatMap(EffortTier.init)
         }
     }
 }
@@ -103,22 +60,14 @@ struct SlashCommand: Sendable, Equatable {
     /// Typed at an idle prompt and run on its own, like a manual `/compact`, so the
     /// session is done when it ends. Auto-compaction, and commands that expand into
     /// a prompt, run inside a turn that carries on afterwards.
-    var endsTurn: Bool
-
-    init(name: String, startedAt: Date, endsTurn: Bool = false) {
-        self.name = name
-        self.startedAt = startedAt
-        self.endsTurn = endsTurn
-    }
+    var endsTurn = false
 
     /// The command a prompt runs, or nil when it runs none. `/review 12` runs
     /// `review`; a prompt that only starts with a path, like `/Users/me`, runs nothing.
     static func name(fromPrompt prompt: String?) -> String? {
         guard let prompt, prompt.first == "/" else { return nil }
         let name = prompt.dropFirst().prefix { !$0.isWhitespace }
-        guard
-            name.first?.isLetter == true,
-            name.allSatisfy({ $0.isLetter || $0.isNumber || "-_:.".contains($0) })
+        guard name.first?.isLetter == true, name.allSatisfy({ $0.isLetter || $0.isNumber || "-_:.".contains($0) })
         else { return nil }
         return String(name)
     }
@@ -126,144 +75,142 @@ struct SlashCommand: Sendable, Equatable {
 
 /// One live agent conversation.
 struct AgentSession: Identifiable, Sendable, Equatable {
-    var id: String
-    var kind: AgentKind
-    var host: AgentHost
-    var title: String
-    var cwd: String
-    var repo: String
-    var branch: String?
+    let id: String
+    let kind: AgentKind
+    var host = AgentHost.unknown
+    var title = ""
+    private(set) var cwd = ""
+    private(set) var repo = ""
+    private(set) var branch: String?
     var pid: Int32?
     /// The Claude app's id for this chat, which its links take. Nil outside the app.
     var hostSessionID: String?
-    var status: AgentStatus
-    var effort: EffortTier
-    /// True for Claude ultracode and Codex ultra effort. Drives the aurora.
-    var isUltra: Bool
+    var status = AgentStatus.waiting
+    private(set) var effort = EffortTier.medium
     /// The session is running in plan mode right now.
-    var planMode: Bool
+    var planMode = false
     /// How much the agent may do on its own: Claude's permission mode (`default`,
     /// `acceptEdits`, `auto`, `bypassPermissions`, ...) or Codex's sandbox
     /// (`read-only`, `workspace-write`, `danger-full-access`). Nil until reported.
     var permissionMode: String?
     /// The slash command running right now, if any.
     var command: SlashCommand?
+    /// What it is doing, asking, or complaining about.
     var detail: String?
     var transcriptPath: String?
-    var startedAt: Date
     var statusChangedAt: Date
     var lastActivity: Date
     /// Set when the session is gone and the circle should slide back into the notch.
-    var isRetiring: Bool
-    /// When a one-off failure should stop tinting the ring red.
-    var flashRevertAt: Date?
+    var isRetiring = false
 
-    init(
-        id: String,
-        kind: AgentKind,
-        host: AgentHost = .unknown,
-        title: String = "",
-        cwd: String = "",
-        branch: String? = nil,
-        pid: Int32? = nil,
-        status: AgentStatus = .waiting,
-        effort: EffortTier = .medium,
-        isUltra: Bool = false,
-        planMode: Bool = false,
-        detail: String? = nil,
-        transcriptPath: String? = nil,
-        now: Date = Date()
-    ) {
+    init(id: String, kind: AgentKind, now: Date = Date()) {
         self.id = id
         self.kind = kind
-        self.host = host
-        self.title = title
-        self.cwd = cwd
-        self.repo = AgentSession.repoName(for: cwd)
-        self.branch = branch
-        self.pid = pid
-        self.status = status
-        self.effort = effort
-        self.isUltra = isUltra
-        self.planMode = planMode
-        self.detail = detail
-        self.transcriptPath = transcriptPath
-        self.startedAt = now
-        self.statusChangedAt = now
-        self.lastActivity = now
-        self.isRetiring = false
-        self.flashRevertAt = nil
-        self.permissionMode = nil
-        self.command = nil
+        statusChangedAt = now
+        lastActivity = now
     }
+
+    /// The agent's own id for the session, without the `claude:` or `codex:` in front.
+    var nativeID: String { String(id.dropFirst(kind.rawValue.count + 1)) }
+
+    // MARK: - Changing
+
+    mutating func setCwd(_ path: String) {
+        guard !path.isEmpty, path != cwd else { return }
+        cwd = path
+        // The repository's folder name, or the folder's own outside one.
+        repo = ((GitInfo.repositoryRoot(for: path) ?? path) as NSString).lastPathComponent
+        refreshBranch()
+    }
+
+    /// Agents switch branches as they work, so this is read again as turns go by.
+    mutating func refreshBranch() { branch = GitInfo.branch(for: cwd) }
+
+    /// Takes a newly reported effort level. Ultracode runs at xhigh and is reported
+    /// as that turn by turn, so xhigh does not end it; any other level does.
+    mutating func setEffort(_ tier: EffortTier) {
+        guard !(kind == .claude && effort == .ultra && tier == .xhigh) else { return }
+        effort = tier
+    }
+
+    // MARK: - Reading
+
+    /// True for Claude ultracode and Codex ultra effort. Drives the aurora.
+    var isUltra: Bool { effort == .ultra }
 
     /// The Claude app's link to this chat. It takes the app's own `local_` id, from
     /// the session registry; given the Claude Code session id it logs
     /// "invalid ?session" and stays where it was.
     var claudeAppLink: URL? {
         guard let host = hostSessionID, host.hasPrefix("local_") else { return nil }
-        var components = URLComponents()
-        components.scheme = "claude"
-        components.host = "code"
-        components.path = "/continue"
-        components.queryItems = [
-            URLQueryItem(name: "session", value: host),
-            URLQueryItem(name: "source", value: "agent_island"),
-        ]
+        var components = URLComponents(string: "claude://code/continue")!
+        components.queryItems = [URLQueryItem(name: "session", value: host), URLQueryItem(name: "source", value: "agent_island")]
         return components.url
     }
 
     /// The circle turns into a spinner while a slash command runs. A question or an
     /// error still comes first: those need the user.
-    var isRunningCommand: Bool {
-        command != nil && (status == .working || status == .plan)
+    var isRunningCommand: Bool { command != nil && (status == .working || status == .plan) }
+
+    // MARK: - Words
+
+    /// Title to show when the agent never named the chat.
+    var displayTitle: String {
+        !title.isEmpty ? title : !repo.isEmpty ? repo : kind == .claude ? "Claude Code" : "Codex"
     }
+
+    var effortLabel: String { isUltra && kind == .claude ? "ultracode" : effort.rawValue }
 
     /// A short name for the mode the agent is in, the way each agent's own UI puts it.
     var modeLabel: String? {
         if planMode { return "Plan" }
-        guard let mode = permissionMode, !mode.isEmpty else { return nil }
-        switch mode {
-        case "default": return "Default"
-        case "acceptEdits": return "Accept edits"
-        case "auto": return "Auto"
-        case "plan": return "Plan"
-        case "bypassPermissions": return "Bypass"
-        case "dontAsk": return "Don't ask"
-        case "read-only": return "Read only"
-        case "workspace-write": return "Auto"
-        case "danger-full-access": return "Full access"
-        default: return mode.prefix(1).uppercased() + mode.dropFirst()
+        return switch permissionMode {
+        case nil, "": nil
+        case "default", "manual": kind == .claude ? "Manual" : "Default"
+        case "acceptEdits": "Accept edits"
+        case "auto", "workspace-write": "Auto"
+        case "bypassPermissions": "Bypass"
+        case "dontAsk": "Don't ask"
+        case "read-only": "Read only"
+        case "danger-full-access": "Full access"
+        case let mode?: mode.prefix(1).uppercased() + mode.dropFirst()
         }
     }
 
-    mutating func setCwd(_ path: String) {
-        guard !path.isEmpty, path != cwd else { return }
-        cwd = path
-        repo = AgentSession.repoName(for: path)
+    /// One line on what the agent is doing right now.
+    var statusLine: String {
+        let detail = detail.flatMap { $0.isEmpty ? nil : $0 }
+        if isRunningCommand, let command {
+            let label = command.name == SlashCommand.compact ? "Compacting conversation" : "/\(command.name)"
+            if let detail { return "\(label) \u{00B7} \(detail)" }
+            return command.name == SlashCommand.compact ? "\(label)\u{2026}" : "Running \(label)\u{2026}"
+        }
+        return detail ?? {
+            switch status {
+            case .working: "Working\u{2026}"
+            case .question: "Waiting for you"
+            case .plan: "Planning"
+            case .error: "Something failed"
+            case .complete: "Done"
+            case .idle: "Interrupted"
+            case .waiting: "Ready"
+            }
+        }()
     }
 
-    /// The repository folder name, or the working directory's own name when it is not a repo.
-    static func repoName(for cwd: String) -> String {
-        guard !cwd.isEmpty else { return "" }
-        let root = GitInfo.repositoryRoot(for: cwd) ?? cwd
-        return (root as NSString).lastPathComponent
+    /// How long it has been in its current status, in the largest whole unit.
+    func elapsedText(now: Date) -> String {
+        let seconds = Int(max(0, now.timeIntervalSince(statusChangedAt)))
+        return seconds < 60 ? "\(seconds)s" : seconds < 3600 ? "\(seconds / 60)m" : "\(seconds / 3600)h"
     }
 
-    /// Title to show when the agent never named the chat.
-    var displayTitle: String {
-        if !title.isEmpty { return title }
-        if !repo.isEmpty { return repo }
-        return kind == .claude ? "Claude Code" : "Codex"
-    }
-
-    /// The effort tier the ring should animate, folding the ultracode flag in.
-    var effectiveEffort: EffortTier {
-        isUltra ? .ultra : effort
-    }
-
-    var effortLabel: String {
-        if isUltra { return kind == .claude ? "ultracode" : "ultra" }
-        return effort.label
+    /// Where the chat is running, or nil when that is not known.
+    var hostLabel: String? {
+        switch host {
+        case .claudeDesktop: "Claude app"
+        case .codexDesktop: "Codex"
+        case .terminal: "Terminal"
+        case .unknown: nil
+        }
     }
 }

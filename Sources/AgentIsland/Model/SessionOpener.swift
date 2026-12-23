@@ -1,58 +1,35 @@
 import AppKit
-import Foundation
 
 /// Opens the chat a circle stands for.
 ///
 /// Both desktop apps register a URL scheme: Claude takes
 /// `claude://code/continue?session=local_<uuid>` and Codex takes `codex://threads/<id>`.
 /// A terminal session has no link, so the terminal app that owns it is brought forward.
+@MainActor
 enum SessionOpener {
-    static func claudeLink(for session: AgentSession) -> URL? {
-        session.claudeAppLink
-    }
-
     static func open(_ session: AgentSession) {
-        switch session.host {
-        case .claudeDesktop:
-            if let url = claudeLink(for: session) {
-                NSWorkspace.shared.open(url)
-                return
-            }
-        case .codexDesktop:
-            let threadID = String(session.id.dropFirst("codex:".count))
-            if let url = URL(string: "codex://threads/\(threadID)") {
-                NSWorkspace.shared.open(url)
-                return
-            }
-        case .terminal, .unknown:
-            break
+        let link: URL? = switch session.host {
+        case .claudeDesktop: session.claudeAppLink
+        case .codexDesktop: URL(string: "codex://threads/\(session.nativeID)")
+        case .terminal, .unknown: nil
         }
+        if let link, NSWorkspace.shared.open(link) { return }
         activateOwningApp(of: session)
     }
 
-    /// Walks up the parent chain until it hits a process that owns a visible app.
+    /// Walks up the parent chain until it hits a process that owns a visible app, or
+    /// falls back to the app that usually hosts that agent.
     private static func activateOwningApp(of session: AgentSession) {
-        guard let pid = session.pid else { return }
-        let running = NSWorkspace.shared.runningApplications
-        var current: Int32? = pid
-        var depth = 0
-
-        while let candidate = current, depth < 8 {
-            if let app = running.first(where: { $0.processIdentifier == candidate }) {
-                app.activate(options: [])
+        var pid = session.pid
+        for _ in 0..<8 {
+            guard let candidate = pid else { break }
+            if let app = NSRunningApplication(processIdentifier: candidate), app.activationPolicy == .regular {
+                app.activate()
                 return
             }
-            current = ProcessArgs.parentPID(of: candidate)
-            depth += 1
+            pid = ProcessArgs.parentPID(of: candidate)
         }
-
-        // Nothing matched, so fall back to the app that usually hosts that agent.
-        let fallback = session.kind == .claude ? "/Applications/Claude.app" : IslandPaths.chatGPTApp
-        if FileManager.default.fileExists(atPath: fallback) {
-            NSWorkspace.shared.openApplication(
-                at: URL(fileURLWithPath: fallback),
-                configuration: NSWorkspace.OpenConfiguration()
-            )
-        }
+        let app = session.kind == .claude ? IslandPaths.claudeApp : IslandPaths.codexApp
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app), configuration: NSWorkspace.OpenConfiguration())
     }
 }

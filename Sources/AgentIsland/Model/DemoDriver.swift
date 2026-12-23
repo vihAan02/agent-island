@@ -72,7 +72,7 @@ final class DemoDriver: @unchecked Sendable {
                 ClaudeRegistryEntry(
                     pid: 1, sessionID: one, cwd: FileManager.default.currentDirectoryPath,
                     name: "Refactor the liquid layer", status: "busy",
-                    entrypoint: "claude-desktop", effort: .xhigh, isUltra: true
+                    entrypoint: "claude-desktop", effort: .ultra
                 ),
             ])),
             Step(after: .milliseconds(200), event: claude(one, .userPromptSubmit)),
@@ -88,7 +88,7 @@ final class DemoDriver: @unchecked Sendable {
                 ClaudeRegistryEntry(
                     pid: 1, sessionID: one, cwd: FileManager.default.currentDirectoryPath,
                     name: "Refactor the liquid layer", status: "busy",
-                    entrypoint: "claude-desktop", effort: .xhigh, isUltra: true
+                    entrypoint: "claude-desktop", effort: .ultra
                 ),
                 ClaudeRegistryEntry(
                     pid: 2, sessionID: three, cwd: "/Users/demo/uw-go",

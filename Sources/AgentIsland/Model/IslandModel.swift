@@ -193,9 +193,8 @@ final class IslandModel: IslandPointerTarget {
     @ObservationIgnored private(set) var liveDrag: IslandDrag?
 
     private var hookServer: HookSocketServer?
-    private var registryWatcher: ClaudeRegistryWatcher?
-    private var transcriptWatcher: ClaudeTranscriptWatcher?
-    private var codexWatcher: CodexRolloutWatcher?
+    private var claudeWatcher: ClaudeWatcher?
+    private var codexWatcher: CodexWatcher?
     private var ticker: Task<Void, Never>?
 
     let settings: IslandSettings
@@ -242,61 +241,21 @@ final class IslandModel: IslandPointerTarget {
         }
     }
 
-    /// Starts or stops everything that watches one agent. Called at launch and
-    /// whenever a Watch toggle in the menu flips.
+    /// Starts or stops the watcher for one agent. Called at launch and whenever a Watch
+    /// toggle in the menu flips.
     ///
     /// Switching an agent off sends its circles back into the notch. Switching it on
-    /// starts fresh watchers, whose first scan brings live sessions straight back.
+    /// starts a fresh watcher, whose first scan brings live sessions straight back.
     private func setWatching(_ kind: AgentKind, _ on: Bool) {
         // The demo drives the island on its own and never watches anything real.
-        guard demo == nil else { return }
+        guard demo == nil, on != (kind == .claude ? claudeWatcher != nil : codexWatcher != nil) else { return }
+        if on { reducer.dropRetiring(kind: kind) } else { reducer.retireAll(kind: kind) }
+        let emit: @Sendable ([AgentEvent]) -> Void = { [weak self] events in
+            Task { @MainActor in self?.handle(events) }
+        }
         switch kind {
-        case .claude: setClaudeWatching(on)
-        case .codex: setCodexWatching(on)
-        }
-    }
-
-    private func setClaudeWatching(_ on: Bool) {
-        if on {
-            guard registryWatcher == nil else { return }
-            reducer.dropRetiring(kind: .claude)
-
-            let registry = ClaudeRegistryWatcher { [weak self] event in
-                Task { @MainActor in self?.handle(event) }
-            }
-            registryWatcher = registry
-            Task { await registry.start() }
-
-            let transcripts = ClaudeTranscriptWatcher { [weak self] event in
-                Task { @MainActor in self?.handle(event) }
-            }
-            transcriptWatcher = transcripts
-            Task { await transcripts.start() }
-            syncTranscriptFollowing()
-        } else {
-            if let registryWatcher { Task { await registryWatcher.stop() } }
-            if let transcriptWatcher { Task { await transcriptWatcher.stop() } }
-            registryWatcher = nil
-            transcriptWatcher = nil
-            reducer.retireAll(kind: .claude)
-        }
-        rebuild()
-    }
-
-    private func setCodexWatching(_ on: Bool) {
-        if on {
-            guard codexWatcher == nil else { return }
-            reducer.dropRetiring(kind: .codex)
-
-            let codex = CodexRolloutWatcher { [weak self] event in
-                Task { @MainActor in self?.handle(event) }
-            }
-            codexWatcher = codex
-            Task { await codex.start() }
-        } else {
-            if let codexWatcher { Task { await codexWatcher.stop() } }
-            codexWatcher = nil
-            reducer.retireAll(kind: .codex)
+        case .claude: claudeWatcher = on ? ClaudeWatcher(emit: emit) : nil
+        case .codex: codexWatcher = on ? CodexWatcher(emit: emit) : nil
         }
         rebuild()
     }
@@ -313,15 +272,22 @@ final class IslandModel: IslandPointerTarget {
 
     // MARK: - Events
 
-    func handle(_ event: AgentEvent) {
-        Diagnostics.count("event")
+    func handle(_ event: AgentEvent) { handle([event]) }
+
+    func handle(_ events: [AgentEvent]) {
         // Hooks keep arriving whatever the toggles say, and a watcher that was just
         // stopped can still have an event in flight.
-        guard demo != nil || settings.isWatching(event.kind) else { return }
-        if case .hook = event { hookedSessionsSeen = true }
-        record(event)
-        reducer.apply(event)
-        syncTranscriptFollowing()
+        for event in events where demo != nil || settings.isWatching(event.kind) {
+            record(event)
+            reducer.apply(event)
+            if case .hook(let hook) = event {
+                hookedSessionsSeen = true
+                if hook.kind == .claude, hook.agentID == nil, let path = hook.transcriptPath {
+                    claudeWatcher?.hookNamed(path, session: hook.sessionID)
+                }
+            }
+        }
+        dropSettledAsks()
         rebuild()
     }
 
@@ -334,6 +300,7 @@ final class IslandModel: IslandPointerTarget {
             guard reducer.session(id: id)?.isRetiring == true, press?.id != id else { continue }
             reducer.drop(id: id)
             forgetConversation(id)
+            if id.hasPrefix("claude:") { claudeWatcher?.ended(session: String(id.dropFirst("claude:".count))) }
             motion.removeValue(forKey: id)
             slides.removeValue(forKey: id)
             hovers.removeValue(forKey: id)
@@ -377,20 +344,8 @@ final class IslandModel: IslandPointerTarget {
         return CGRect(x: zone.minX, y: 0, width: zone.width, height: notch.maxY + 4).contains(point)
     }
 
-    /// Follows the transcript of every live Claude session, and forgets the rest.
-    private func syncTranscriptFollowing() {
-        guard let transcriptWatcher else { return }
-        let live = reducer.visibleSessions.filter { $0.kind == .claude }
-        for session in live {
-            let sessionID = String(session.id.dropFirst("claude:".count))
-            let path = session.transcriptPath
-            Task { await transcriptWatcher.follow(sessionID: sessionID, path: path) }
-        }
-    }
-
     /// Recomputes places, springs, and the bubble list from the reducer's sessions.
     private func rebuild() {
-        Diagnostics.count("rebuild")
         let now = Date()
         let sessions = reducer.visibleSessions
         let liveIDs = Set(sessions.map(\.id))
@@ -832,6 +787,8 @@ extension SpringMotion.Tuning {
 /// A question or a plan held open for an answer from the island.
 struct PendingReply {
     var ask: PendingAsk
+    /// The tool call it is, as the reducer knows it.
+    var call: String?
     /// The call's input as Claude sent it, handed back with the answer.
     var toolInput: Data
     var channel: HookReplyChannel
@@ -856,43 +813,30 @@ extension IslandModel {
             reply?.cancel()
             return
         }
-        let id = hook.kind == .claude ? SessionReducer.claudeID(hook.sessionID) : SessionReducer.codexID(hook.sessionID)
+        let id = hook.id
         settleReplies(for: id, after: hook)
         handle(.hook(hook))
         if let reply { hold(reply, for: hook, id: id) }
     }
 
-    /// Lets go of answers that something else has already given: the question was
-    /// answered in the chat, or a new turn started there.
+    /// Claude is working again, so its last turn can no longer take a message.
     private func settleReplies(for id: String, after hook: HookEvent) {
-        let turnMoved: Bool = switch hook.name {
-        case .userPromptSubmit, .userPromptExpansion, .stop, .stopFailure, .interrupt, .sessionEnd: true
-        default: false
+        guard hook.agentID == nil else { return }
+        switch hook.name {
+        case .userPromptSubmit, .userPromptExpansion, .preToolUse, .postToolUse, .stop, .sessionEnd:
+            wakeChannels.removeValue(forKey: id)?.cancel()
+            if hook.name == .userPromptSubmit || hook.name == .stop { replyNotices[id] = nil }
+        default:
+            break
         }
+    }
 
-        if let pending = asks[id] {
-            let tool = if case .plan = pending.ask { "ExitPlanMode" } else { "AskUserQuestion" }
-            let answeredThere = switch hook.name {
-            case .postToolUse, .postToolUseFailure, .permissionDenied: hook.toolName == tool
-            default: false
-            }
-            if turnMoved || answeredThere || (hook.name == .permissionRequest && hook.wantsReply) {
-                pending.channel.cancel()
-                asks[id] = nil
-            }
+    /// Lets go of questions and plans that have been answered in the chat instead.
+    private func dropSettledAsks() {
+        for (id, pending) in asks where !reducer.isWaiting(id, on: pending.call) {
+            pending.channel.cancel()
+            asks[id] = nil
         }
-
-        if let channel = wakeChannels[id], hook.agentID == nil {
-            let working = switch hook.name {
-            case .userPromptSubmit, .userPromptExpansion, .preToolUse, .postToolUse, .sessionEnd, .stop: true
-            default: false
-            }
-            if working {
-                channel.cancel()
-                wakeChannels[id] = nil
-            }
-        }
-        if hook.name == .userPromptSubmit || hook.name == .stop { replyNotices[id] = nil }
     }
 
     /// Keeps a waiting hook when it is one the island can answer, and lets the rest go.
@@ -904,7 +848,7 @@ extension IslandModel {
         switch hook.name {
         case .permissionRequest:
             guard let ask = hook.ask, let input = hook.toolInput else { return reply.cancel() }
-            asks[id] = PendingReply(ask: ask, toolInput: input, channel: reply)
+            asks.updateValue(PendingReply(ask: ask, call: hook.toolSummary, toolInput: input, channel: reply), forKey: id)?.channel.cancel()
             picks[id] = nil
             if expandedID == id { setDetailsOpen(true, animated: true, at: Date()) }
 
@@ -992,7 +936,7 @@ extension IslandModel {
         guard session.kind == .claude else { return .unavailable("Reply to Codex in the Codex app") }
         // A chat in the Claude app takes the message in its own box, busy or not:
         // Claude queues it there as if it had been typed.
-        if session.host == .claudeDesktop, SessionOpener.claudeLink(for: session) != nil { return .paste }
+        if session.host == .claudeDesktop, session.claudeAppLink != nil { return .paste }
         if wakeChannels[id]?.isOpen == true { return .now }
         switch session.status {
         case .working, .plan, .question, .error:
@@ -1039,7 +983,7 @@ extension IslandModel {
     /// Keeps the timeline lines out of every event on its way to the reducer.
     func record(_ event: AgentEvent) {
         switch event {
-        case .claudeTranscript(let sessionID, .activity(let item)):
+        case .claudeTranscript(let sessionID, .activity(let item), _):
             appendActivity(item, to: SessionReducer.claudeID(sessionID))
         case .codex(let codex):
             let id = SessionReducer.codexID(codex.threadID)

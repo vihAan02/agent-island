@@ -92,7 +92,7 @@ enum RenderMode {
         let cwd = FileManager.default.currentDirectoryPath
         return [
             .claudeRegistry([
-                ClaudeRegistryEntry(pid: 90001, sessionID: "sample-1", cwd: cwd, name: "Refactor the liquid layer", status: "busy", effort: .xhigh, isUltra: true),
+                ClaudeRegistryEntry(pid: 90001, sessionID: "sample-1", cwd: cwd, name: "Refactor the liquid layer", status: "busy", effort: .ultra),
                 ClaudeRegistryEntry(pid: 90002, sessionID: "sample-2", cwd: cwd, name: "Fix the flaky clock test", status: "busy", effort: .max),
             ]),
             .hook(HookEvent(
@@ -114,7 +114,7 @@ enum RenderMode {
     /// The first circle pulling out of the notch, frame by frame.
     private static func emergeSheet() -> some View {
         let geometry = sampleGeometry()
-        let session = sampleSession(kind: .claude, status: .working, effort: .xhigh, ultra: true)
+        let session = sampleSession(kind: .claude, status: .working, effort: .ultra)
         let times: [Double] = [0, 0.06, 0.12, 0.18, 0.26, 0.4, 0.7]
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -164,18 +164,18 @@ enum RenderMode {
 
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(tiers, id: \.self) { tier in
-                labeled(tier == .ultra ? "ultra / ultracode" : tier.label) {
+                labeled(tier == .ultra ? "ultra / ultracode" : tier.rawValue) {
                     band(geometry: geometry) {
                         [
                             layout(
                                 session: sampleSession(
-                                    kind: .claude, status: .working, effort: tier, ultra: tier == .ultra
+                                    kind: .claude, status: .working, effort: tier
                                 ),
                                 side: .left, rank: 0, geometry: geometry, progress: 1
                             ),
                             layout(
                                 session: sampleSession(
-                                    kind: .codex, status: .working, effort: tier, ultra: tier == .ultra
+                                    kind: .codex, status: .working, effort: tier
                                 ),
                                 side: .left, rank: 1, geometry: geometry, progress: 1
                             ),
@@ -192,7 +192,7 @@ enum RenderMode {
     /// is doing, its diff, and its mode.
     private static func cardSheet() -> some View {
         let geometry = sampleGeometry()
-        var first = sampleSession(kind: .claude, status: .working, effort: .xhigh, ultra: true,
+        var first = sampleSession(kind: .claude, status: .working, effort: .ultra,
                                   title: "Refactor the liquid layer", detail: "Edit(IslandModel.swift)")
         first.permissionMode = "acceptEdits"
         var second = sampleSession(kind: .codex, status: .working, effort: .ultra, title: "Choose F1 prediction model")
@@ -307,7 +307,7 @@ enum RenderMode {
         var planning = sampleSession(kind: .claude, status: .plan, effort: .xhigh, title: "Drag circles between sides",
                                      detail: "Plan ready for review")
         planning.planMode = true
-        var done = sampleSession(kind: .claude, status: .complete, effort: .xhigh, ultra: true,
+        var done = sampleSession(kind: .claude, status: .complete, effort: .ultra,
                                  title: "Dynamic island floating chat app")
         done.permissionMode = "acceptEdits"
 
@@ -332,8 +332,8 @@ enum RenderMode {
         let geometry = sampleGeometry()
 
         func running(_ kind: AgentKind, _ name: String, startedAgo: Double = 2, status: AgentStatus = .working) -> AgentSession {
-            var session = sampleSession(kind: kind, status: status, effort: .xhigh, title: "Dynamic island floating chat app")
-            session.id += "-\(name)-\(startedAgo)"
+            var session = sampleSession(kind: kind, status: status, effort: .xhigh, title: "Dynamic island floating chat app",
+                                        name: "\(name)-\(startedAgo)")
             session.command = SlashCommand(name: name, startedAt: Date().addingTimeInterval(-startedAgo))
             return session
         }
@@ -383,7 +383,7 @@ enum RenderMode {
     private static func dragSheet() -> some View {
         let geometry = sampleGeometry()
         let sessions = [
-            sampleSession(kind: .claude, status: .working, effort: .xhigh, ultra: true, title: "a"),
+            sampleSession(kind: .claude, status: .working, effort: .ultra, title: "a"),
             sampleSession(kind: .codex, status: .working, effort: .high, title: "b"),
             sampleSession(kind: .claude, status: .question, effort: .max, title: "c"),
         ]
@@ -583,21 +583,16 @@ enum RenderMode {
         kind: AgentKind,
         status: AgentStatus,
         effort: EffortTier,
-        ultra: Bool = false,
         title: String = "Sample session",
-        detail: String? = nil
+        detail: String? = nil,
+        name: String = ""
     ) -> AgentSession {
-        var session = AgentSession(
-            id: "\(kind.rawValue)-\(status.rawValue)-\(effort.rawValue)-\(ultra)",
-            kind: kind,
-            host: kind == .claude ? .claudeDesktop : .codexDesktop,
-            title: title,
-            effort: effort,
-            isUltra: ultra
-        )
+        var session = AgentSession(id: "\(kind.rawValue)-\(status.rawValue)-\(effort.rawValue)-\(name)", kind: kind)
+        session.host = kind == .claude ? .claudeDesktop : .codexDesktop
+        session.title = title
+        session.setEffort(effort)
         session.status = status
-        session.repo = "agent-island"
-        session.branch = "main"
+        session.setCwd(FileManager.default.currentDirectoryPath)
         session.detail = detail
         // Push the status change back a little so one-shot animations are past their flash.
         session.statusChangedAt = Date().addingTimeInterval(-0.9)

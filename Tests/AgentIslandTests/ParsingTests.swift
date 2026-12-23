@@ -88,7 +88,7 @@ struct TranscriptParsingTests {
     @Test("Assistant lines carry the turn's effort")
     func readsEffort() {
         let line = #"{"type":"assistant","effort":"xhigh","message":{"content":[]}}"#
-        let signals = ClaudeTranscriptWatcher.signals(in: Data(line.utf8))
+        let signals = ClaudeTranscript.read(Data(line.utf8)).signals
         #expect(signals.contains(.effort(.xhigh)))
         #expect(signals.contains(.assistantActivity))
     }
@@ -100,12 +100,24 @@ struct TranscriptParsingTests {
              "input":{"questions":[{"question":"Ship it?"}]}}]}}
             """
         #expect(
-            ClaudeTranscriptWatcher.signals(in: Data(question.utf8))
+            ClaudeTranscript.read(Data(question.utf8)).signals
                 .contains(.askingQuestion("Ship it?"))
         )
 
         let plan = #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"ExitPlanMode","input":{}}]}}"#
-        #expect(ClaudeTranscriptWatcher.signals(in: Data(plan.utf8)).contains(.planReady))
+        #expect(ClaudeTranscript.read(Data(plan.utf8)).signals.contains(.planReady))
+    }
+
+    @Test("Interrupts, refusals, and answers are told apart, and subagents are left out")
+    func readsUserLines() {
+        func signals(_ content: String, _ more: String = "") -> [TranscriptSignal] {
+            ClaudeTranscript.read(Data(#"{"type":"user"\#(more),"message":{"content":\#(content)}}"#.utf8)).signals
+        }
+        #expect(signals(#"[{"type":"text","text":"[Request interrupted by user for tool use]"}]"#).contains(.interrupted))
+        #expect(signals(#"[{"type":"tool_result","is_error":true,"content":"The user doesn't want to proceed with this tool use."}]"#)
+            .contains(.toolFinished(rejected: true)))
+        #expect(signals(#"[{"type":"tool_result","content":"ok"}]"#) == [.toolFinished(rejected: false)])
+        #expect(signals(#"[{"type":"text","text":"[Request interrupted by user]"}]"#, #","isSidechain":true"#).isEmpty)
     }
 
     @Test("API error lines report an error")
@@ -114,7 +126,7 @@ struct TranscriptParsingTests {
             {"type":"assistant","isApiErrorMessage":true,
              "message":{"content":[{"type":"text","text":"API Error 529: overloaded"}]}}
             """
-        let signals = ClaudeTranscriptWatcher.signals(in: Data(line.utf8))
+        let signals = ClaudeTranscript.read(Data(line.utf8)).signals
         #expect(signals.contains(.apiError("API Error 529: overloaded")))
     }
 }
@@ -150,6 +162,16 @@ struct CodexParsingTests {
             .taskStarted,
             .taskComplete,
         ])
+    }
+
+    @Test("A turn that ends on an error is not done")
+    func failedTurn() {
+        var parser = CodexRolloutParser()
+        _ = parser.events(for: line(#"{"type":"session_meta","payload":{"id":"t-1","cwd":"/tmp"}}"#))
+        let end = parser.events(for: line(#"{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"You have hit your usage limit."}}}"#))
+        #expect(end.map(\.kind) == [.streamError("You have hit your usage limit.")])
+        let fine = parser.events(for: line(#"{"type":"event_msg","payload":{"type":"task_complete","error":null}}"#))
+        #expect(fine.map(\.kind) == [.taskComplete])
     }
 
     @Test("Subagent rollouts are skipped")
@@ -197,6 +219,14 @@ struct CodexParsingTests {
         #expect(failure.first?.kind == .streamError("disconnected"))
     }
 
+    @Test("Questions asked without stopping are open questions")
+    func openQuestions() {
+        var parser = CodexRolloutParser()
+        _ = parser.events(for: line(#"{"type":"session_meta","payload":{"id":"t-1","cwd":"/x"}}"#))
+        let ask = parser.events(for: line(#"{"type":"response_item","payload":{"type":"function_call","name":"request_user_input_async","arguments":"{\"questions\":[{\"title\":\"Which data?\"}]}"}}"#))
+        #expect(ask.map(\.kind) == [.openQuestion("Which data?")])
+    }
+
     @Test("Thread ids can be recovered from the file name")
     func readsThreadIDFromFileName() {
         let path = "/x/2026/09/17/rollout-2026-09-17T11-47-51-01a0b00d-85ca-7663-968f-90af304c6132.jsonl"
@@ -208,22 +238,11 @@ struct CodexParsingTests {
 @Suite("Process arguments")
 struct ProcessArgsTests {
     @Test("Effort and ultracode come out of the Claude command line")
-    func parsesLaunchInfo() {
-        let arguments = [
-            "claude", "--effort", "xhigh", "--model", "claude-opus-5",
-            "--settings", #"{"ultracode":true,"deniedMcpServers":[]}"#,
-        ]
-        let info = ProcessArgs.parseClaudeLaunchInfo(arguments)
-        #expect(info.effort == .xhigh)
-        #expect(info.model == "claude-opus-5")
-        #expect(info.isUltra)
-    }
-
-    @Test("Ultracode off stays off")
-    func ultracodeFalse() {
-        let info = ProcessArgs.parseClaudeLaunchInfo(["claude", "--effort=high", #"{"ultracode":false}"#])
-        #expect(info.effort == .high)
-        #expect(!info.isUltra)
+    func claudeEffort() {
+        #expect(ProcessArgs.claudeEffort(in: ["claude", "--effort", "xhigh", "--model", "claude-opus-5"]) == .xhigh)
+        #expect(ProcessArgs.claudeEffort(in: ["claude", "--effort", "xhigh", "--settings", #"{"ultracode":true,"deniedMcpServers":[]}"#]) == .ultra)
+        #expect(ProcessArgs.claudeEffort(in: ["claude", "--effort=high", #"{"ultracode":false}"#]) == .high)
+        #expect(ProcessArgs.claudeEffort(in: ["claude"]) == nil)
     }
 
     @Test("This process can be read back")

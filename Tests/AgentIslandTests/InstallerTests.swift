@@ -31,7 +31,7 @@ struct HookInstallerTests {
 
         #expect(root["theme"] as? String == "dark")
         #expect(root["model"] as? String == "opus")
-        #expect(HookInstaller.isInstalled(settingsPath: path))
+        #expect(HookInstaller.installedCommands(settingsPath: path) == ["/tmp/agent-island-hook"])
 
         let stop = try #require((root["hooks"] as? [String: Any])?["Stop"] as? [[String: Any]])
         let commands = stop.flatMap { ($0["hooks"] as? [[String: Any]]) ?? [] }
@@ -115,7 +115,7 @@ struct HookInstallerTests {
         try HookInstaller.uninstall(settingsPath: path)
 
         let root = try json(at: path)
-        #expect(!HookInstaller.isInstalled(settingsPath: path))
+        #expect(HookInstaller.installedCommands(settingsPath: path).isEmpty)
         #expect(root["theme"] as? String == "dark")
 
         let stop = try #require((root["hooks"] as? [String: Any])?["Stop"] as? [[String: Any]])
@@ -143,6 +143,7 @@ struct HookInstallerTests {
         let hooks = try #require(try json(at: path)["hooks"] as? [String: Any])
         #expect(hooks["Interrupt"] != nil)
         #expect(hooks["StopFailure"] == nil, "Codex has no StopFailure event")
+        #expect(HookInstaller.missingEntries(settingsPath: path, agent: .codex).isEmpty)
     }
 }
 

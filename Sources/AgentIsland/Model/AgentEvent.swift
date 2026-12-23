@@ -1,11 +1,12 @@
 import Foundation
 
-/// Everything the watchers and the hook socket feed into the store.
+/// Everything the watchers and the hook socket feed into the reducer.
 enum AgentEvent: Sendable {
     case hook(HookEvent)
     /// The full contents of `~/.claude/sessions`, after each change.
     case claudeRegistry([ClaudeRegistryEntry])
-    case claudeTranscript(sessionID: String, signal: TranscriptSignal)
+    /// `at` is when the line was written, which for a first read can be long ago.
+    case claudeTranscript(sessionID: String, signal: TranscriptSignal, at: Date? = nil)
     case codex(CodexEvent)
 
     /// Which agent the event is about.
@@ -18,22 +19,7 @@ enum AgentEvent: Sendable {
     }
 }
 
-/// A signal read out of a Claude transcript. Used when hooks are not installed,
-/// and for the per-turn effort level, which the registry does not carry.
-enum TranscriptSignal: Sendable, Equatable {
-    case effort(EffortTier)
-    case askingQuestion(String?)
-    case planReady
-    case apiError(String?)
-    case assistantActivity
-    /// Claude's permission mode, which every user line in the transcript carries.
-    case permissionMode(String)
-    /// A slash command such as `/compact` is over: it finished, failed, or was
-    /// cancelled. Claude writes these lines once the command ends, so `at` is when.
-    case commandFinished(name: String, at: Date?)
-    /// A line for the session's timeline. Kept by the app, not the reducer.
-    case activity(ActivityItem)
-}
+// MARK: - Hooks
 
 /// One decoded hook payload, from Claude Code or from Codex. Both use the same schema.
 struct HookEvent: Sendable, Equatable {
@@ -47,6 +33,9 @@ struct HookEvent: Sendable, Equatable {
         case postToolUseFailure = "PostToolUseFailure"
         case permissionRequest = "PermissionRequest"
         case permissionDenied = "PermissionDenied"
+        /// An MCP server asking the user something, and the answer going back.
+        case elicitation = "Elicitation"
+        case elicitationResult = "ElicitationResult"
         case notification = "Notification"
         case stop = "Stop"
         case stopFailure = "StopFailure"
@@ -60,7 +49,7 @@ struct HookEvent: Sendable, Equatable {
     var kind: AgentKind
     var name: Name
     var sessionID: String
-    var cwd: String
+    var cwd = ""
     var transcriptPath: String?
     var permissionMode: String?
     var effort: EffortTier?
@@ -70,7 +59,7 @@ struct HookEvent: Sendable, Equatable {
     var message: String?
     var notificationType: String?
     var errorText: String?
-    var isInterrupt: Bool
+    var isInterrupt = false
     /// The slash command a prompt runs, if it runs one.
     var commandName: String?
     /// What started a compaction: `manual` for `/compact`, `auto` for a full context.
@@ -80,146 +69,94 @@ struct HookEvent: Sendable, Equatable {
     /// That call's input as sent, to hand back with the answer filled in.
     var toolInput: Data?
     /// The hook is holding its connection open for an answer from the island.
-    var wantsReply: Bool
+    var wantsReply = false
     /// Present only when the hook fires inside a subagent.
     var agentID: String?
-    var env: [String: String]
-    var receivedAt: Date
+    /// Work still running when a turn ends: agents that will bring Claude back to
+    /// work when they finish, and everything else, such as a dev server.
+    var backgroundAgents = 0
+    var backgroundTasks = 0
+    var env: [String: String] = [:]
 
-    init(
-        kind: AgentKind,
-        name: Name,
-        sessionID: String,
-        cwd: String = "",
-        transcriptPath: String? = nil,
-        permissionMode: String? = nil,
-        effort: EffortTier? = nil,
-        toolName: String? = nil,
-        toolSummary: String? = nil,
-        message: String? = nil,
-        notificationType: String? = nil,
-        errorText: String? = nil,
-        isInterrupt: Bool = false,
-        commandName: String? = nil,
-        trigger: String? = nil,
-        ask: PendingAsk? = nil,
-        toolInput: Data? = nil,
-        wantsReply: Bool = false,
-        agentID: String? = nil,
-        env: [String: String] = [:],
-        receivedAt: Date = Date()
-    ) {
-        self.kind = kind
-        self.name = name
-        self.sessionID = sessionID
-        self.cwd = cwd
-        self.transcriptPath = transcriptPath
-        self.permissionMode = permissionMode
-        self.effort = effort
-        self.toolName = toolName
-        self.toolSummary = toolSummary
-        self.message = message
-        self.notificationType = notificationType
-        self.errorText = errorText
-        self.isInterrupt = isInterrupt
-        self.commandName = commandName
-        self.trigger = trigger
-        self.ask = ask
-        self.toolInput = toolInput
-        self.wantsReply = wantsReply
-        self.agentID = agentID
-        self.env = env
-        self.receivedAt = receivedAt
-    }
+    /// The id of the session it belongs to, as the reducer keys it.
+    var id: String { "\(kind.rawValue):\(sessionID)" }
 
     /// Decodes the envelope written by `agent-island-hook`:
     /// `{"agent":"claude","env":{...},"payload":{...hook input...}}`
-    static func decode(envelope data: Data, now: Date = Date()) -> HookEvent? {
+    static func decode(envelope data: Data) -> HookEvent? {
         guard
             let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
             let payload = root["payload"] as? [String: Any],
-            let rawName = payload["hook_event_name"] as? String,
-            let name = Name(rawValue: rawName)
+            let name = text(payload["hook_event_name"]).flatMap(Name.init),
+            let sessionID = text(payload["session_id"])
         else { return nil }
 
-        let kind = AgentKind(rawValue: (root["agent"] as? String) ?? "claude") ?? .claude
-        let env = (root["env"] as? [String: String]) ?? [:]
-        let sessionID = (payload["session_id"] as? String) ?? ""
-        guard !sessionID.isEmpty else { return nil }
+        var hook = HookEvent(kind: AgentKind(rawValue: text(root["agent"]) ?? "") ?? .claude, name: name, sessionID: sessionID)
+        hook.env = root["env"] as? [String: String] ?? [:]
+        hook.wantsReply = root["reply"] as? Bool ?? false
+        hook.cwd = text(payload["cwd"]) ?? ""
+        hook.transcriptPath = text(payload["transcript_path"])
+        hook.permissionMode = text(payload["permission_mode"])
+        hook.agentID = text(payload["agent_id"])
+        hook.message = text(payload["message"])
+        hook.notificationType = text(payload["notification_type"])
+        hook.isInterrupt = payload["is_interrupt"] as? Bool ?? false
+        hook.trigger = text(payload["trigger"])
 
-        var effort = EffortTier.parse((payload["effort"] as? [String: Any])?["level"] as? String)
-        // Only Claude sets this. A Codex run started from a Claude Code shell inherits it,
-        // and it says nothing about Codex's own effort.
-        if effort == nil, kind == .claude { effort = EffortTier.parse(env["CLAUDE_EFFORT"]) }
+        hook.effort = EffortTier.parse((payload["effort"] as? [String: Any])?["level"] as? String)
+        // Only Claude sets this. A Codex run started from a Claude Code shell inherits
+        // it, and it says nothing about Codex's own effort.
+        if hook.effort == nil, hook.kind == .claude { hook.effort = EffortTier.parse(hook.env["CLAUDE_EFFORT"]) }
 
-        let toolName = payload["tool_name"] as? String
-        let toolSummary = ToolSummary.describe(toolName: toolName, toolInput: payload["tool_input"])
         // UserPromptExpansion names the command outright; UserPromptSubmit only has
         // the prompt as typed, which starts with the command.
-        let commandName = (payload["command_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? SlashCommand.name(fromPrompt: payload["prompt"] as? String)
+        hook.commandName = text(payload["command_name"]) ?? SlashCommand.name(fromPrompt: text(payload["prompt"]))
+
+        let input = payload["tool_input"]
+        hook.toolName = text(payload["tool_name"])
+        hook.toolSummary = ToolSummary.describe(toolName: hook.toolName, toolInput: input)
+        hook.ask = PendingAsk.parse(toolName: hook.toolName, toolInput: input)
         // Only the two tools that wait on the user keep their input around.
-        let ask = PendingAsk.parse(toolName: toolName, toolInput: payload["tool_input"])
-        let toolInput = ask == nil ? nil : (payload["tool_input"]).flatMap {
-            try? JSONSerialization.data(withJSONObject: $0)
+        if hook.ask != nil, let input { hook.toolInput = try? JSONSerialization.data(withJSONObject: input) }
+        if let server = text(payload["mcp_server_name"]) {
+            hook.message = [server, hook.message].compactMap(\.self).joined(separator: ": ")
         }
 
-        return HookEvent(
-            kind: kind,
-            name: name,
-            sessionID: sessionID,
-            cwd: (payload["cwd"] as? String) ?? "",
-            transcriptPath: payload["transcript_path"] as? String,
-            permissionMode: payload["permission_mode"] as? String,
-            effort: effort,
-            toolName: toolName,
-            toolSummary: toolSummary,
-            message: payload["message"] as? String,
-            notificationType: payload["notification_type"] as? String,
-            errorText: (payload["error"] as? String) ?? (payload["error_details"] as? String),
-            isInterrupt: (payload["is_interrupt"] as? Bool) ?? false,
-            commandName: commandName,
-            trigger: payload["trigger"] as? String,
-            ask: ask,
-            toolInput: toolInput,
-            wantsReply: (root["reply"] as? Bool) ?? false,
-            agentID: payload["agent_id"] as? String,
-            env: env,
-            receivedAt: now
-        )
+        // A failed turn names its error as a code, like `rate_limit`.
+        let error = text(payload["error"]), details = text(payload["error_details"])
+        hook.errorText = name == .stopFailure
+            ? details ?? error.map { $0.prefix(1).uppercased() + $0.dropFirst().replacing("_", with: " ") }
+            : error ?? details
+
+        for task in payload["background_tasks"] as? [[String: Any]] ?? []
+        where !["completed", "failed", "killed", "stopped", "cancelled"].contains(text(task["status"])) {
+            if ["subagent", "workflow"].contains(text(task["type"])) {
+                hook.backgroundAgents += 1
+            } else {
+                hook.backgroundTasks += 1
+            }
+        }
+        return hook
+    }
+
+    private static func text(_ value: Any?) -> String? {
+        (value as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
-/// Turns a tool call into a short line for the hover pill.
+/// Turns a tool call into a short line for the card.
 enum ToolSummary {
     static func describe(toolName: String?, toolInput: Any?) -> String? {
         guard let toolName, !toolName.isEmpty else { return nil }
         let input = toolInput as? [String: Any] ?? [:]
 
-        func trim(_ text: String, _ limit: Int = 48) -> String {
-            let flat = text.replacingOccurrences(of: "\n", with: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return flat.count > limit ? String(flat.prefix(limit - 1)) + "\u{2026}" : flat
-        }
-
         switch toolName {
-        case "Bash":
-            if let command = input["command"] as? String { return "Bash(\(trim(command)))" }
-        case "Read", "Edit", "Write", "NotebookEdit":
-            if let path = input["file_path"] as? String {
-                return "\(toolName)(\((path as NSString).lastPathComponent))"
-            }
-        case "Glob", "Grep":
-            if let pattern = input["pattern"] as? String { return "\(toolName)(\(trim(pattern, 28)))" }
-        case "WebFetch":
-            if let url = input["url"] as? String { return "WebFetch(\(trim(url, 32)))" }
         case "Task", "Agent":
-            if let description = input["description"] as? String { return trim(description) }
+            if let description = input["description"] as? String { return ActivityItem.clip(description, 48) }
         case "AskUserQuestion":
-            if let questions = input["questions"] as? [[String: Any]],
-               let first = questions.first,
-               let question = (first["question"] as? String) ?? (first["header"] as? String) {
-                return trim(question, 60)
+            if let first = (input["questions"] as? [[String: Any]])?.first,
+               let question = first["question"] as? String ?? first["header"] as? String {
+                return ActivityItem.clip(question, 60)
             }
         case "ExitPlanMode":
             return "Plan ready for review"
@@ -227,10 +164,118 @@ enum ToolSummary {
             break
         }
 
-        // Codex tool calls, and anything else with a command-ish field.
-        for key in ["command", "cmd", "input", "prompt", "path"] {
-            if let value = input[key] as? String { return "\(toolName)(\(trim(value)))" }
+        // `mcp__some_server__some_tool` reads better as `some server: some tool`.
+        let parts = toolName.components(separatedBy: "__")
+        let name = parts.count >= 3 && parts[0] == "mcp"
+            ? "\(parts[1]): \(parts[2...].joined(separator: " "))".replacing("_", with: " ")
+            : toolName
+
+        for key in ["file_path", "notebook_path"] {
+            if let path = input[key] as? String { return "\(name)(\((path as NSString).lastPathComponent))" }
         }
-        return toolName
+        for key in ["command", "cmd", "pattern", "query", "url", "skill", "input", "prompt", "path"] {
+            if let value = input[key] as? String { return "\(name)(\(ActivityItem.clip(value, 48)))" }
+        }
+        return name
     }
+}
+
+// MARK: - Claude's own files
+
+/// One entry of `~/.claude/sessions/<pid>.json`, plus what the process arguments tell us.
+struct ClaudeRegistryEntry: Sendable, Equatable {
+    var pid: Int32
+    var sessionID: String
+    var cwd: String
+    var name: String?
+    /// `busy`, `idle`, or `waiting` on the user.
+    var status = ""
+    /// What a waiting session waits for, such as `permission prompt`.
+    var waitingFor: String?
+    /// `claude-desktop`, `cli`, and so on.
+    var entrypoint: String?
+    /// The Claude app's own id for the chat, `local_<uuid>`. Its links take this, not
+    /// the Claude Code session id.
+    var hostSessionID: String?
+    var statusUpdatedAt: Date?
+    /// When the user last sent it a message.
+    var promptedAt: Date?
+    /// The effort it was launched with.
+    var effort: EffortTier?
+    var isAlive = true
+
+    var host: AgentHost { entrypoint == "claude-desktop" ? .claudeDesktop : .terminal }
+
+    /// Decodes one registry file. Returns nil for the `.key` files and anything malformed.
+    static func decode(_ data: Data) -> ClaudeRegistryEntry? {
+        guard
+            let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+            let sessionID = object["sessionId"] as? String,
+            let pid = object["pid"] as? Int
+        else { return nil }
+        func date(_ key: String) -> Date? {
+            (object[key] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+        }
+        return ClaudeRegistryEntry(
+            pid: Int32(pid),
+            sessionID: sessionID,
+            cwd: object["cwd"] as? String ?? "",
+            name: object["name"] as? String,
+            status: object["status"] as? String ?? "",
+            waitingFor: object["waitingFor"] as? String,
+            entrypoint: object["entrypoint"] as? String,
+            hostSessionID: object["hostSessionId"] as? String,
+            statusUpdatedAt: date("statusUpdatedAt"),
+            promptedAt: date("promptedAt")
+        )
+    }
+}
+
+/// A signal read out of a Claude transcript. Used for the effort of each turn, for
+/// what hooks never mention, and for everything when hooks are not installed.
+enum TranscriptSignal: Sendable, Equatable {
+    case effort(EffortTier)
+    /// Claude's permission mode, which every user line in the transcript carries.
+    case permissionMode(String)
+    case askingQuestion(String?)
+    case planReady
+    /// A tool call came back, so a question or plan it was waiting on is settled.
+    case toolFinished(rejected: Bool)
+    case interrupted
+    case apiError(String?)
+    case assistantActivity
+    /// A slash command such as `/compact` is over: it finished, failed, or was
+    /// cancelled. Claude writes these lines once the command ends.
+    case commandFinished(String)
+    /// A line for the session's timeline. Kept by the app, not the reducer.
+    case activity(ActivityItem)
+}
+
+// MARK: - Codex
+
+/// Something that happened in a Codex thread, read out of its rollout file.
+struct CodexEvent: Sendable, Equatable {
+    enum Kind: Sendable, Equatable {
+        case discovered(cwd: String, title: String?)
+        case turnContext(effort: EffortTier?, planMode: Bool, sandbox: String? = nil)
+        /// The agent started a tool call; the text says what it is doing.
+        case toolCall(String)
+        case taskStarted
+        case taskComplete
+        case turnAborted
+        /// An exec or patch approval the user has to answer.
+        case approvalRequest(String?)
+        /// The `request_user_input` tool.
+        case userInputRequest(String?)
+        /// Questions put to the user while the agent carries on working.
+        case openQuestion(String?)
+        case streamError(String?)
+        case activity
+        /// Something the user or the agent said, for the timeline.
+        case message(ActivityItem)
+    }
+
+    var threadID: String
+    var kind: Kind
+    var at = Date()
 }

@@ -258,6 +258,11 @@ struct ReplyTests {
             }
         }
 
+        // A plan or a file can run to megabytes, and all of it has to arrive.
+        let big = #"{"hook_event_name":"Stop","session_id":"s","prompt":""# + String(repeating: "x", count: 3 << 20) + #""}"#
+        Thread { channels.next()??.send(.decision("big")) }.start()
+        #expect(try runHelper(socket: path, payload: big).stdout == "big")
+
         // With no app listening, it gives up at once.
         let alone = try runHelper(socket: socketPath(), payload: payload)
         #expect(alone.status == 0)
@@ -268,7 +273,7 @@ struct ReplyTests {
 @Suite("Timeline")
 struct TimelineTests {
     private func items(_ line: String) -> [ActivityItem] {
-        ClaudeTranscriptWatcher.signals(in: Data(line.utf8)).compactMap {
+        ClaudeTranscript.read(Data(line.utf8)).signals.compactMap {
             if case .activity(let item) = $0 { item } else { nil }
         }
     }
