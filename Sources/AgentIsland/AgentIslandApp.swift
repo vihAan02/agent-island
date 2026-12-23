@@ -23,7 +23,14 @@ final class AppEnvironment {
 
     let hooks = HookManager()
     let powerHelper = PowerHelper()
-    let model = IslandModel(settings: IslandSettings())
+    let model: IslandModel
+    let hotKeys: HotKeys
+
+    private init() {
+        let model = IslandModel(settings: IslandSettings())
+        self.model = model
+        hotKeys = HotKeys { model.press($0) }
+    }
 }
 
 @MainActor
@@ -60,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !isDemo {
             AppEnvironment.shared.hooks.updateInstalledHooks()
             model.start()
+            AppEnvironment.shared.hotKeys.set(model.settings.hotKeys)
             openWindowAtLaunchIfWanted()
         }
         DistributedNotificationCenter.default().addObserver(forName: Self.openWindow, object: nil, queue: .main) { _ in

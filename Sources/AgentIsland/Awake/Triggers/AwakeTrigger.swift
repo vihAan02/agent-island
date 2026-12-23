@@ -10,6 +10,9 @@ struct AwakeTrigger: Codable, Equatable, Identifiable, Sendable {
     /// never. Nil goes by the Awake page.
     var display: Bool?
     var saverAfter: TimeInterval?
+    /// Whether to say so when it starts or ends keeping the Mac awake. Nil goes by the
+    /// General page.
+    var notifies: Bool?
 }
 
 /// All or any of some conditions, and of the groups inside it.

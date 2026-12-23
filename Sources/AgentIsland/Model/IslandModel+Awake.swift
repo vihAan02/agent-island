@@ -77,6 +77,23 @@ extension IslandModel {
         rebuild()
     }
 
+    /// Runs the user's script, plays the sound, and shows the notification, whichever there are.
+    func tell(_ turn: AwakeTurn) {
+        let script = turn.isAwake ? settings.awakeStartScript : settings.awakeEndScript
+        if !script.isEmpty { ScriptRunner.start(script, environment: ["AGENT_ISLAND_AWAKE": turn.isAwake ? "on" : "off", "AGENT_ISLAND_WHY": turn.why]) }
+        Notices.play(turn.isAwake ? settings.awakeStartSound : settings.awakeEndSound)
+        if turn.wantsNotice { Notices.show(turn) }
+    }
+
+    /// A key that works in every app was pressed.
+    func press(_ action: HotKeys.Action) {
+        switch action {
+        case .awake: follow(awake.sessions.isEmpty ? .start(minutes: nil) : .end)
+        case .triggers: follow(.triggers(isOn: awake.triggers.isPaused))
+        case .window: MainWindowController.shared.show()
+        }
+    }
+
     func letSleep() {
         awake.turnAllOff()
         rebuild()

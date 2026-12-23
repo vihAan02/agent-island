@@ -118,6 +118,11 @@ struct TriggerEditor: View {
                         Text("Stays on").tag(Bool?.some(true))
                         Text("May turn off").tag(Bool?.some(false))
                     }
+                    Picker("Notification", selection: $trigger.notifies) {
+                        Text("As on the General page").tag(Bool?.none)
+                        Text("Show").tag(Bool?.some(true))
+                        Text("Do not show").tag(Bool?.some(false))
+                    }
                     if trigger.display != false {
                         Picker("Screen saver", selection: $trigger.saverAfter) {
                             Text("As on the Awake page").tag(TimeInterval?.none)
