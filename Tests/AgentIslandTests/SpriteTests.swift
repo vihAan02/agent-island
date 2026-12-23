@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 
@@ -90,6 +91,22 @@ struct PetTests {
             reader.files(inDirectory: "webview/assets").filter { $0.key.hasPrefix("codex-spritesheet-v") }.map { reader.data(for: $0.value)?.count == $0.value.size }
         }
         #expect(!sheets.isEmpty && sheets.allSatisfy(\.self))
+    }
+
+    @Test("Picking another pet leaves the old one in the circle until the new one is ready")
+    @MainActor func oldPetStaysWhileLoading() async throws {
+        let drawing = CircleDrawing(), session = AgentSession(id: "codex:a", kind: .codex)
+        func draw(_ pet: String) -> CGImage? {
+            drawing.update(session, pet: pet, diameter: 28, scale: 2, clock: 0, now: Date())
+            // Contents only ever holds the pictures `CircleDrawing` puts there.
+            return drawing.mascot.contents.map { $0 as! CGImage }
+        }
+        // Neither pet exists, so each loads and then turns into the stand-in.
+        #expect(draw("no-such-pet") == nil)
+        while PetStore.shared.isLoading { try await Task.sleep(for: .milliseconds(5)) }
+        let standIn = try #require(draw("no-such-pet"))
+        #expect(draw("nor-this-one") === standIn)
+        while PetStore.shared.isLoading { try await Task.sleep(for: .milliseconds(5)) }
     }
 }
 
