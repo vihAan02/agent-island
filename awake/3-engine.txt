@@ -1,0 +1,50 @@
+# It holds while Claude works or asks, and lets go two minutes after it finishes
+    0 s  before                           macOS: no hold
+    1 s  prompt sent                      macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+    3 s  asks for permission              macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+    4 s  allowed, works on                macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+    5 s  finished                         macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+  110 s  nearly two minutes later         macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+  130 s  after two minutes                macOS: no hold
+
+# Set to sleep right away when Claude needs you
+    1 s  prompt sent                      macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+    2 s  asks for permission              macOS: no hold
+    3 s  allowed, works on                macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+
+# A new prompt within the two minutes carries on
+    2 s  finished                         macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+   63 s  new prompt                       macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+  128 s  two minutes after the first end  macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+
+# The battery limit, set to 100% for this run ('Battery Power', 86%)
+    1 s  prompt sent                      macOS: no hold
+         the app says: Letting this Mac sleep: battery at 86%
+
+# swift test --filter AwakePolicyTests
+✔ Test "Agents nobody has heard from for an hour stop counting" passed.
+✔ Test "A dev server left running counts for half an hour, a monitor for longer" passed.
+✔ Test "A plan to approve is a question; planning is work" passed.
+✔ Test "A question waits half an hour, for as long as it takes, or not at all" with 3 test cases passed.
+✔ Test "A session that ends or crashes finishes" passed.
+✔ Test "A timer ends on time, and one with no end does not" passed.
+✔ Test "A low battery lets go, and it takes some charge to start again" passed.
+✔ Test "Heat always lets go; Low Power Mode only when asked to" passed.
+✔ Test "One that failed finishes too" passed.
+✔ Test "A session holds while it works, and for two minutes after" passed.
+✔ Test "Esc ends it, with or without a hook to say so" passed.
+✔ Test "Switched on while idle, it has ten minutes to be given something to do" passed.
+✔ Test "A new prompt within the two minutes carries on" passed.
+✔ Test "A session that was not switched on holds nothing" passed.
+✔ Test "The last of several lets go" passed.
+✔ Test "Hiding the circle neither ends it nor holds it for ever" passed.
+✔ Test "Codex works on while a question is open" passed.
+✔ Test "One failed command does not" passed.
+✔ Test "A question from one agent does not stop the others" passed.
+✔ Test "Background agents hold it well past the fifteen minutes the circle waits" passed.
+✔ Test "A wake-up within the hour counts, one further off does not" passed.
+✔ Test "Switching one on holds, finishing switches it off, and nothing is kept until the app starts" passed.
+✔ Test run with 22 tests in 1 suite passed.
+
+# swift test, with SLOW_TESTS=1 for the two that crash and hang the real helper
+✔ Test run with 192 tests in 26 suites passed.
