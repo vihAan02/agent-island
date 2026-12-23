@@ -205,7 +205,7 @@ hooks → agent-island-hook → socket ─┐
 
 - **`Ingest`** turns hook payloads, Claude's registry and transcripts, and Codex rollouts into `AgentEvent`s. It waits on file events rather than polling, with a slow check twice a minute in case one is missed.
 - **`SessionReducer`** is the only place that decides what a session's status is. It is a plain value with no clock of its own, so every rule in it has a test.
-- **`IslandModel`** owns the reducer, who sits where, and the pointer. Everything that moves is a `SpringMotion`, solved in closed form, so it can change course without a jump.
+- **`IslandModel`** owns the reducer, who sits where, and the pointer. Everything that moves is a `SpringMotion`, solved in closed form, so it can change course without a jump. The springs and the liquid are fitted to frame-by-frame recordings of a real Dynamic Island, and the tests hold them to it.
 - **`IslandView`** draws from one display link: 60 frames a second while something moves, 30 while a mascot works, and none at rest. The liquid and the card are SwiftUI, and each circle is a few Core Animation layers.
 - **`NotchGeometry`** takes the notch's place and size from macOS. Its corners and flares follow the outline macOS uses for a MacBook Pro.
 - **`agent-island-hook`** is the helper. It uses Darwin only, with no Foundation, so it starts fast.
