@@ -3,6 +3,9 @@ import SwiftUI
 /// What the island watches, how the circles behave, and which Codex pet to show.
 struct IslandPane: View {
     @Bindable var settings: IslandSettings
+    /// Whether macOS lets the app paste into Claude. Read when the page shows and each
+    /// time the app comes back from System Settings.
+    @State private var isAllowed = ChatPaster.isAllowed
 
     var body: some View {
         Form {
@@ -23,9 +26,7 @@ struct IslandPane: View {
 
             Section {
                 Picker("Circles", selection: $settings.visibility) {
-                    ForEach(IslandSettings.Visibility.allCases) { option in
-                        Text(option.label).tag(option)
-                    }
+                    ForEach(IslandSettings.Visibility.allCases) { Text($0.label) }
                 }
                 .pickerStyle(.radioGroup)
 
@@ -37,19 +38,16 @@ struct IslandPane: View {
 
                 if settings.visibility == .popThenTuck {
                     LabeledContent("Tuck back after") {
-                        HStack {
-                            Slider(value: $settings.tuckAfter, in: 2...30, step: 1)
-                                .frame(maxWidth: 220)
-                            Text("\(Int(settings.tuckAfter)) s")
-                                .monospacedDigit()
-                                .frame(width: 34, alignment: .trailing)
-                        }
+                        Slider(value: $settings.tuckAfter, in: 2...30, step: 1).frame(maxWidth: 220)
+                        Text("\(Int(settings.tuckAfter)) s").monospacedDigit().frame(width: 34, alignment: .trailing)
                     }
                 }
             } header: {
                 Text("Circles")
             } footer: {
-                Text(circlesFooter)
+                Text(settings.visibility == .stayWhileWorking
+                     ? "A circle stays beside the notch for as long as its agent works, and for ten minutes after it finishes. Drag a circle to move it to the other side of the notch, or to reorder it."
+                     : "A circle pops out with news, then slides back into the notch. Questions, plans, and errors stay out until they are handled. Point at the notch to bring every circle back out. Drag a circle to move it to the other side.")
             }
 
             Section {
@@ -61,13 +59,9 @@ struct IslandPane: View {
 
                 LabeledContent("Accessibility") {
                     if isAllowed {
-                        Label("Allowed", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(IslandStyle.complete)
+                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(IslandStyle.complete)
                     } else {
-                        Button("Allow\u{2026}") {
-                            ChatPaster.requestPermission()
-                            recheck()
-                        }
+                        Button("Allow\u{2026}", action: ChatPaster.requestPermission)
                     }
                 }
             } header: {
@@ -76,35 +70,15 @@ struct IslandPane: View {
                 Text("A message typed on a card goes into that chat's own box in the Claude app, as if you had typed it there. Pasting takes Accessibility permission; without it, the chat opens and the message waits on your clipboard.")
             }
 
-            Section("Codex Pet") {
-                PetPicker(selection: $settings.codexPetID)
-            }
+            Section("Codex Pet") { PetPicker(selection: $settings.codexPetID) }
         }
         .formStyle(.grouped)
         .navigationTitle("Island")
-        .onAppear(perform: recheck)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in recheck() }
-    }
-
-    /// Whether macOS lets the app paste into Claude. Read when the page shows and each
-    /// time the app comes back from System Settings.
-    @State private var isAllowed = ChatPaster.isAllowed
-
-    private func recheck() {
-        isAllowed = ChatPaster.isAllowed
-    }
-
-    private var circlesFooter: String {
-        switch settings.visibility {
-        case .stayWhileWorking:
-            "A circle stays beside the notch for as long as its agent works, and for ten minutes after it finishes. Drag a circle to move it to the other side of the notch, or to reorder it."
-        case .popThenTuck:
-            "A circle pops out with news, then slides back into the notch. Questions, plans, and errors stay out until they are handled. Point at the notch to bring every circle back out. Drag a circle to move it to the other side."
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            isAllowed = ChatPaster.isAllowed
         }
     }
 }
-
-// MARK: - Codex pet
 
 /// A grid of the pets the Codex app ships, plus any you hatched yourself.
 private struct PetPicker: View {

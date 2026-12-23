@@ -10,7 +10,7 @@ struct MainWindowView: View {
         NavigationSplitView {
             List(selection: $state.section) {
                 ForEach(MainSection.allCases) { section in
-                    Label(section.title, systemImage: section.systemImage)
+                    Label(section.title, systemImage: section.symbol)
                         .badge(section == .agents ? model.sessions.count : 0)
                         .tag(section)
                 }
@@ -18,18 +18,13 @@ struct MainWindowView: View {
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
             switch state.section ?? .agents {
-            case .agents:
-                AgentsPane(model: model, hooks: hooks) { state.section = .hooks }
-            case .island:
-                IslandPane(settings: model.settings)
-            case .hooks:
-                HooksPane(hooks: hooks)
+            case .agents: AgentsPane(model: model, hooks: hooks) { state.section = .hooks }
+            case .island: IslandPane(settings: model.settings)
+            case .hooks: HooksPane(hooks: hooks)
             }
         }
     }
 }
-
-// MARK: - Agents
 
 /// Every live session, with what it is doing and a way to jump to it.
 struct AgentsPane: View {
@@ -38,63 +33,69 @@ struct AgentsPane: View {
     let showHooks: () -> Void
 
     var body: some View {
-        let sessions = model.sessions
-
         VStack(spacing: 0) {
-            if model.settings.watchClaude, hooks.state(for: .claude) != .installed {
-                HooksBanner(state: hooks.state(for: .claude), action: showHooks)
-            }
+            if model.settings.watchClaude, hooks.state(for: .claude) != .installed { hooksBanner }
 
-            if sessions.isEmpty {
-                ContentUnavailableView {
-                    Label("No Agents Running", systemImage: "circle.dashed")
-                } description: {
-                    Text("Start a Claude Code session or a Codex thread. On its first prompt it shows up here, and as a circle beside the notch.")
-                }
+            if model.sessions.isEmpty {
+                ContentUnavailableView(
+                    "No Agents Running", systemImage: "circle.dashed",
+                    description: Text("Start a Claude Code session or a Codex thread. On its first prompt it shows up here, and as a circle beside the notch.")
+                )
             } else {
-                List(sessions) { session in
-                    AgentRow(
-                        session: session,
-                        petID: model.settings.codexPetID,
-                        open: { model.open(id: session.id) },
-                        hide: { model.dismiss(id: session.id) }
-                    )
-                }
-                .listStyle(.inset)
+                List(model.sessions) { AgentRow(model: model, session: $0) }
+                    .listStyle(.inset)
+                    // A row that arrives while the window is open would otherwise keep
+                    // the list's default height, and be cut off.
+                    .environment(\.defaultMinListRowHeight, 68)
             }
         }
         .navigationTitle("Agents")
         .navigationSubtitle(model.summary)
     }
+
+    /// Nudges toward the hooks when Claude sessions are being watched without them.
+    private var hooksBanner: some View {
+        let isMissing = hooks.state(for: .claude) == .notInstalled
+        return HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.bubble.fill")
+                .font(.title3)
+                .foregroundStyle(IslandStyle.question)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(isMissing ? "Claude hooks are off" : "Claude hooks point at another copy of the app")
+                    .font(.callout.weight(.semibold))
+                Text(isMissing ? "Without them a permission prompt looks just like a long-running tool."
+                     : "The app moved since they were added, so Claude sessions report nothing.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button(isMissing ? "Set Up\u{2026}" : "Repair\u{2026}", action: showHooks)
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding([.horizontal, .top], 12)
+    }
 }
 
-/// One session: its mascot in its ring, what it is up to, and how long for.
+/// One session: its circle, what it is up to, and how long for.
 private struct AgentRow: View {
+    let model: IslandModel
     let session: AgentSession
-    let petID: String
-    let open: () -> Void
-    let hide: () -> Void
 
     var body: some View {
         let accent = IslandStyle.ring(for: session)
 
         HStack(spacing: 12) {
-            CircleBadge(session: session, pet: petID)
+            CircleBadge(session: session, pet: model.settings.codexPetID)
                 .frame(width: 44, height: 44)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.displayTitle)
-                    .font(.headline)
-                    .lineLimit(1)
-                Text(location)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Text(session.statusLine)
-                    .font(.subheadline)
-                    .foregroundStyle(accent)
-                    .lineLimit(1)
+                Text(session.displayTitle).font(.headline)
+                Text(location).foregroundStyle(.secondary)
+                Text(session.statusLine).foregroundStyle(accent)
             }
+            .font(.subheadline)
+            .lineLimit(1)
 
             Spacer(minLength: 8)
 
@@ -105,65 +106,23 @@ private struct AgentRow: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(accent.opacity(0.15), in: Capsule())
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(session.elapsedText(now: context.date))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
+                ElapsedText(session: session).font(.caption).foregroundStyle(.secondary)
             }
 
-            Button("Open", action: open)
+            Button("Open") { model.open(id: session.id) }
                 .help("Open this chat")
-            Button(action: hide) {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(.borderless)
-            .help("Hide this circle until the agent has something new")
+            Button { model.dismiss(id: session.id) } label: { Image(systemName: "xmark") }
+                .buttonStyle(.borderless)
+                .help("Hide this circle until you next send the agent a message")
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2, perform: open)
+        .onTapGesture(count: 2) { model.open(id: session.id) }
     }
 
     /// Repo, branch, and where the chat runs, whichever are known.
     private var location: String {
-        var parts: [String] = []
-        if !session.repo.isEmpty { parts.append(session.repo) }
-        if let branch = session.branch, !branch.isEmpty { parts.append(branch) }
-        if let host = session.hostLabel { parts.append(host) }
-        return parts.isEmpty ? session.kind.rawValue.capitalized : parts.joined(separator: " \u{00b7} ")
-    }
-}
-
-/// Nudges toward the hooks when Claude sessions are being watched without them.
-private struct HooksBanner: View {
-    let state: HookManager.State
-    let action: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.bubble.fill")
-                .font(.title3)
-                .foregroundStyle(IslandStyle.question)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.callout.weight(.semibold))
-                Text(message).font(.callout).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            Button(state == .notInstalled ? "Set Up\u{2026}" : "Repair\u{2026}", action: action)
-        }
-        .padding(12)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .padding([.horizontal, .top], 12)
-    }
-
-    private var title: String {
-        state == .notInstalled ? "Claude hooks are off" : "Claude hooks point at another copy of the app"
-    }
-
-    private var message: String {
-        state == .notInstalled
-            ? "Without them a permission prompt looks just like a long-running tool."
-            : "The app moved since they were added, so Claude sessions report nothing."
+        let parts = [session.repo, session.branch, session.hostLabel].compactMap(\.self).filter { !$0.isEmpty }
+        return parts.isEmpty ? session.kind.name : parts.joined(separator: " \u{00b7} ")
     }
 }
