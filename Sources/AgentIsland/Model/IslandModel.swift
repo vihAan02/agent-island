@@ -70,6 +70,8 @@ final class IslandModel {
     @ObservationIgnored var onChange: () -> Void = {}
 
     let settings: IslandSettings
+    /// What keeps the Mac awake until the chosen sessions finish.
+    let awake = AwakeController()
     @ObservationIgnored var reducer = SessionReducer()
     @ObservationIgnored private var hookServer: HookSocketServer?
     @ObservationIgnored private var claudeWatcher: ClaudeWatcher?
@@ -98,6 +100,7 @@ final class IslandModel {
             self?.syncWatchers()
             self?.rebuild()
         }
+        awake.start { [weak self] in self?.rebuild() }
         syncWatchers()
         rebuild()
     }
@@ -184,13 +187,13 @@ final class IslandModel {
         let live = bubbles.map(\.session).filter { !$0.isRetiring }
         if live != sessions { sessions = live }
         if let expandedID { refreshDiff(for: expandedID, now: now) }
-        scheduleRebuild(now: now)
+        scheduleRebuild(now: now, awakeLook: awake.update(from: reducer, settings: settings, now: now))
         onChange()
     }
 
     /// Sets the one timer for whatever comes due next.
-    private func scheduleRebuild(now: Date) {
-        var due = [reducer.nextDue]
+    private func scheduleRebuild(now: Date, awakeLook: Date?) {
+        var due = [reducer.nextDue, awakeLook]
         for bubble in bubbles {
             if bubble.session.isRetiring {
                 due.append(bubble.motion.settlesAt)

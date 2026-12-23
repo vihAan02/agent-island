@@ -96,16 +96,22 @@ enum DevTools {
     // MARK: - Probe
 
     /// `--probe [seconds]`: runs the watchers with no window, and prints what they find
-    /// whenever that changes.
+    /// whenever that changes. With `--keep-awake`, it keeps the Mac awake for the first
+    /// session that turns up.
     private static func probe(_ model: IslandModel, seconds: Int) async {
         let geometry = model.geometry
         print("notch \(geometry.notchRect) \(geometry.hasRealNotch ? "real" : "made up"), circles \(Int(geometry.circleDiameter))pt, panel \(geometry.panelFrame)")
         print("hook socket: \(IslandPaths.socketPath)\nclaude hooks: \(AppEnvironment.shared.hooks.state(for: .claude))")
         var last: [String] = []
         let start = Date()
+        var keepsAwake = CommandLine.arguments.contains("--keep-awake")
         model.onChange = {
             let now = Date()
-            let lines = model.bubbles.map { bubble in
+            if keepsAwake, let first = model.sessions.first {
+                keepsAwake = false
+                Task { model.keepAwake(first, true) }
+            }
+            let lines = [model.awake.summary] + model.bubbles.map { bubble in
                 let session = bubble.session
                 return [
                     bubble.side.map { "\($0.rawValue) \(bubble.rank)" } ?? "no room", session.kind.rawValue, session.status.rawValue,
@@ -117,7 +123,7 @@ enum DevTools {
             }
             guard lines != last else { return }
             last = lines
-            print(String(format: "[%.2fs] %d circle(s)", now.timeIntervalSince(start), lines.count))
+            print(String(format: "[%.2fs] %d circle(s)", now.timeIntervalSince(start), model.bubbles.count))
             lines.forEach { print("  " + $0) }
             fflush(stdout)
         }
