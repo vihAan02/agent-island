@@ -57,13 +57,37 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- Asked for only by a trigger that needs it. -->
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>A trigger can keep this Mac awake while one of your meetings is on. Your events are never saved or sent anywhere.</string>
 </dict>
 </plist>
 PLIST
 
-codesign --force --sign - --timestamp=none "$APP/Contents/MacOS/agent-island-hook"
-codesign --force --sign - --timestamp=none "$APP/Contents/MacOS/agent-island-power"
-codesign --force --sign - --timestamp=none "$APP"
+# What Shortcuts, Spotlight, and the Focus settings read to find the app's actions. Only
+# Xcode's own tools can make it; without them the app works, but those do not list it.
+CONST_VALUES="$(mktemp)"
+find -L .build -path "*/$([[ "$CONFIGURATION" == release ]] && echo Release || echo Debug)/AgentIsland-p.build/*" -name "*.swiftconstvalues" 2>/dev/null > "$CONST_VALUES" || true
+if [[ -s "$CONST_VALUES" ]] && xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
+    SOURCES="$(mktemp)"
+    find "$PWD/Sources/AgentIsland" -name "*.swift" > "$SOURCES"
+    xcrun appintentsmetadataprocessor --output "$APP/Contents/Resources" --force --quiet-warnings \
+        --toolchain-dir "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain" --module-name AgentIsland \
+        --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" --xcode-version "$(xcodebuild -version | sed -n 's/Build version //p')" \
+        --platform-family macOS --deployment-target 26.0 --target-triple "$(uname -m)-apple-macos26.0" \
+        --source-file-list "$SOURCES" --swift-const-vals-list "$CONST_VALUES" >/dev/null 2>&1 \
+        || echo "Could not make the Shortcuts metadata; everything else works" >&2
+    rm -f "$SOURCES"
+fi
+rm -f "$CONST_VALUES"
+
+# macOS ties permissions, such as the one for calendars, to the signature. An ad hoc one
+# changes with every build, so use a developer's own certificate when there is one.
+IDENTITY="${SIGN_AS:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*) \([0-9A-F]\{40\}\) "Apple Development.*/\1/p' | head -1)}"
+IDENTITY="${IDENTITY:--}"
+for part in Contents/MacOS/agent-island-hook Contents/MacOS/agent-island-power ""; do
+    codesign --force --sign "$IDENTITY" --timestamp=none "$APP${part:+/$part}"
+done
 
 echo "Built $APP"
 echo "Run it with:  open $APP"

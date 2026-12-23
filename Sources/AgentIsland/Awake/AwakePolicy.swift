@@ -10,6 +10,8 @@ struct AwakeSession: Codable, Equatable, Identifiable, Sendable {
         case app(id: String, name: String)
         case process(name: String)
         case download(path: String)
+        /// When its trigger no longer holds.
+        case trigger(id: UUID)
         /// When it is switched off by hand.
         case never
     }
@@ -27,10 +29,16 @@ struct AwakeSession: Codable, Equatable, Identifiable, Sendable {
     var limit: UsageLimit?
     var carriesOn = false
 
-    /// Each chat can have one, and there is one more that is about no chat.
+    /// Each chat and each trigger can have one, and there is one more that is about neither.
     var id: String {
-        if case .agent(let id) = end { id } else { "timer" }
+        switch end {
+        case .agent(let id): id
+        case .trigger(let id): "trigger:\(id)"
+        default: "timer"
+        }
     }
+
+    var trigger: UUID? { if case .trigger(let id) = end { id } else { nil } }
 
     /// Takes in how its chat is doing now.
     mutating func note(_ progress: SessionProgress?, now: Date, carriesOn: (AwakeSession, UsageLimit) -> Bool) {
@@ -131,6 +139,8 @@ struct AwakePolicy: Equatable, Sendable {
                 end = .distantFuture
             case .date(let date):
                 end = date
+            case .trigger:
+                end = session.goneSince.map { $0 + AwakeEnds.settle } ?? .distantFuture
             case .app, .process, .download:
                 if session.goneSince == nil { looks.append(now + AwakeEnds.interval) }
                 end = session.goneSince.map { $0 + AwakeEnds.settle } ?? .distantFuture

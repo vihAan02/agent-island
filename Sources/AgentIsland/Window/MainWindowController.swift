@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The pages of the main window.
 enum MainSection: String, CaseIterable, Identifiable {
-    case agents, awake, island, hooks
+    case agents, awake, triggers, island, hooks
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
@@ -12,6 +12,7 @@ enum MainSection: String, CaseIterable, Identifiable {
         switch self {
         case .agents: "circle.grid.2x1.left.filled"
         case .awake: "cup.and.saucer"
+        case .triggers: "bolt"
         case .island: "slider.horizontal.3"
         case .hooks: "point.3.connected.trianglepath.dotted"
         }
@@ -52,6 +53,22 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         NSApp.activate()
         AppEnvironment.shared.hooks.refresh()
     }
+
+    #if DEBUG
+    /// Opens the window where nobody sees it, to be photographed. Whoever is at the Mac
+    /// may be in the middle of something.
+    func showOutOfSight(_ section: MainSection) -> NSWindow {
+        state.section = section
+        let window = self.window ?? makeWindow()
+        self.window = window
+        // Or the app would open it out there next time.
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 800, height: 540))
+        window.setFrameOrigin(NSPoint(x: -20_000, y: 0))
+        window.orderBack(nil)
+        return window
+    }
+    #endif
 
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow, closing === window else { return }

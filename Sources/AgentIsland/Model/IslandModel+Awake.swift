@@ -36,6 +36,22 @@ extension IslandModel {
         rebuild()
     }
 
+    func save(_ trigger: AwakeTrigger) {
+        awake.save(trigger)
+        rebuild()
+    }
+
+    func remove(_ trigger: AwakeTrigger) {
+        awake.remove(trigger.id)
+        rebuild()
+    }
+
+    /// A Focus with the app's filter went on or off.
+    func setFocused(_ isOn: Bool) {
+        awake.triggers.setFocused(isOn)
+        rebuild()
+    }
+
     func letSleep() {
         awake.turnAllOff()
         rebuild()

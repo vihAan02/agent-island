@@ -13,6 +13,7 @@ final class AwakeController {
     /// How holding the lid is going, once asked for.
     private(set) var lid = PowerHelperLink.State.off
     @ObservationIgnored let autoContinue = AutoContinue()
+    let triggers = Triggers()
 
     /// How long the timer has left, for the menu bar.
     private(set) var timeLeft: String?
@@ -92,31 +93,56 @@ final class AwakeController {
     }
 
     func turnOff(_ id: AwakeSession.ID) {
+        triggers.holdBack(Set(sessions.filter { $0.id == id }.compactMap(\.trigger)))
         sessions.removeAll { $0.id == id }
         save()
     }
 
+    /// Adds or changes a trigger. One switched off ends at once.
+    func save(_ trigger: AwakeTrigger) {
+        triggers.save(trigger)
+        if !trigger.isOn { sessions.removeAll { $0.trigger == trigger.id } }
+    }
+
+    func remove(_ trigger: AwakeTrigger.ID) {
+        triggers.remove(trigger)
+        sessions.removeAll { $0.trigger == trigger }
+    }
+
     func turnAllOff() {
+        triggers.holdBack(Set(sessions.compactMap(\.trigger)))
         sessions = []
         save()
     }
 
     private func save() {
         guard hold != nil else { return }
-        UserDefaults.standard.set(try? JSONEncoder().encode(sessions), forKey: Self.storageKey)
+        // A trigger comes back by itself, if it still holds.
+        UserDefaults.standard.set(try? JSONEncoder().encode(sessions.filter { $0.trigger == nil }), forKey: Self.storageKey)
     }
 
     // MARK: - Deciding
 
     /// Looks at everything again. Returns when to look next.
     func update(from reducer: SessionReducer, settings: IslandSettings, now: Date) -> Date? {
-        guard !sessions.isEmpty || verdict != AwakePolicy.Verdict() else {
+        let power = limits?.reading ?? PowerReading()
+        let triggerLook = triggers.look(power: power, now: now)
+        guard !sessions.isEmpty || verdict != AwakePolicy.Verdict() || !triggers.holding.isEmpty else {
             if timeLeft != nil { timeLeft = nil }
-            return nil
+            return triggerLook
         }
 
         var current = sessions
+        for trigger in triggers.holding where !current.contains(where: { $0.end == .trigger(id: trigger.id) }) {
+            current.append(AwakeSession(end: .trigger(id: trigger.id), startedAt: now))
+        }
         for index in current.indices {
+            if case .trigger(let id) = current[index].end {
+                let trigger = triggers.holding.first { $0.id == id }
+                if let trigger { current[index].title = trigger.name }
+                current[index].goneSince = trigger == nil ? current[index].goneSince ?? now : nil
+                continue
+            }
             guard case .agent(let id) = current[index].end else {
                 current[index].goneSince = AwakeEnds.isGoing(current[index].end, now: now) == false ? current[index].goneSince ?? now : nil
                 continue
@@ -127,7 +153,7 @@ final class AwakeController {
             }
             current[index].note(reducer.progress(of: id), now: now) { autoContinue.isOn(forChat: $0.chat, limit: $1) }
         }
-        let new = settings.awakePolicy.verdict(on: current, power: limits?.reading ?? PowerReading(),
+        let new = settings.awakePolicy.verdict(on: current, power: power,
                                                wasPaused: verdict.pause, wakeSet: wakeSet, now: now, progress: reducer.progress)
         current.removeAll { new.finished.contains($0.id) }
         if current != sessions {
@@ -145,7 +171,7 @@ final class AwakeController {
         // After the hold, which has to take over from the wake before it is forgotten.
         if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) }
         let timer = tellTimeLeft(settings.awakeShowsTime, now: now)
-        return [new.nextLook, timer].compactMap(\.self).min()
+        return [new.nextLook, timer, triggerLook].compactMap(\.self).min()
     }
 
     /// Works out what the menu bar shows. Returns when that next changes.
@@ -164,11 +190,16 @@ final class AwakeController {
 
     /// `for Repo audit, Fix the tests and until 3:00 PM`
     private func words(for ids: Set<AwakeSession.ID>) -> String {
-        var titles: [String] = [], timer: String?
+        var titles: [String] = [], triggers: [String] = [], timer: String?
         for session in sessions where ids.contains(session.id) {
-            if case .agent = session.end { titles.append(session.title.isEmpty ? "a session" : session.title) } else { timer = session.end.words }
+            switch session.end {
+            case .agent: titles.append(session.title.isEmpty ? "a session" : session.title)
+            case .trigger: triggers.append(session.title.isEmpty ? "a trigger" : session.title)
+            default: timer = session.end.words
+            }
         }
-        return [titles.isEmpty ? nil : "for \(titles.joined(separator: ", "))", timer].compactMap(\.self).joined(separator: " and ")
+        return [titles.isEmpty ? nil : "for \(titles.joined(separator: ", "))", timer,
+                triggers.isEmpty ? nil : "because of \(triggers.joined(separator: ", "))"].compactMap(\.self).joined(separator: " and ")
     }
 
     /// One line on whether the Mac is being kept awake, and what for.
@@ -192,6 +223,7 @@ extension AwakeSession.End {
     var words: String {
         switch self {
         case .agent: "until it finishes"
+        case .trigger: "while its trigger holds"
         case .date(let date): "until \(date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened))"
         case .never: "until you turn it off"
         case .app(_, let name): "while \(name) is open"

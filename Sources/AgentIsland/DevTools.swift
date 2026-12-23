@@ -15,6 +15,13 @@ enum DevTools {
             Task { await probe(model, seconds: value(after: "--probe").flatMap(Int.init) ?? 6) }
             return true
         }
+        if arguments.contains("--sensors") {
+            Task {
+                await sensors(after: value(after: "--sensors").flatMap(Double.init) ?? 5)
+                NSApp.terminate(nil)
+            }
+            return true
+        }
         if arguments.contains("--render") {
             Task { await render(to: value(after: "--render") ?? ".") }
             return true
@@ -90,6 +97,20 @@ enum DevTools {
             }
             model.sessions.forEach { model.dismiss(id: $0.id) }
             try? await Task.sleep(for: .seconds(3))
+        }
+    }
+
+    // MARK: - Sensors
+
+    /// `--sensors [seconds]`: prints everything the triggers go by, once, after that long.
+    /// Asks for no permission.
+    private static func sensors(after seconds: Double) async {
+        let triggers = Triggers(), power = PowerLimits {}, sensors = Set(Sensor.allCases)
+        _ = triggers.read(sensors, power: power.reading, now: Date())
+        try? await Task.sleep(for: .seconds(seconds))
+        let now = triggers.read(sensors, power: power.reading, now: Date())
+        for (name, value) in Mirror(reflecting: now).children where name != "calendar" {
+            print("\(name ?? ""): \(Mirror(reflecting: value).displayStyle == .optional ? Mirror(reflecting: value).children.first.map { "\($0.value)" } ?? "cannot tell" : "\(value)")")
         }
     }
 
@@ -260,6 +281,11 @@ enum DevTools {
         ])
         model.keepAwake(model.sessions[0], true)
         // These pictures get published, and the real list says what runs on this Mac.
+        let desk = AwakeTrigger(name: "At my desk", rule: Rule(conditions: [Condition(kind: .onBattery, isNot: true), Condition(kind: .displays(.atLeast, 1))]))
+        let nights = AwakeTrigger(name: "Overnight renders", rule: Rule(match: .any, conditions: [
+            Condition(kind: .schedule(days: Set(2...6), from: 22 * 60, to: 6 * 60)), Condition(kind: .cpu(.atLeast, percent: 90))]))
+        [desk, nights].forEach(model.save)
+        defer { [desk, nights].forEach(model.remove) }
         RunningApps.sample = [.init(id: "com.apple.FinalCut", name: "Final Cut Pro"), .init(id: "com.apple.iWork.Keynote", name: "Keynote")]
         model.keepAwake(.date(Date() + 3600))
         // For the pictures only: the settings of whoever runs this stay as they are.
@@ -270,10 +296,16 @@ enum DevTools {
         SleepBlockers.sample = [.init(id: 1, name: "Music", reasons: ["Playing"]), .init(id: 2, name: "backupd", reasons: ["Backing up"])]
         let menu = NSHostingMenu(rootView: IslandMenu(model: model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper))
         try? outline(menu).write(toFile: "\(directory)/menu.txt", atomically: true, encoding: .utf8)
+        let editor = NSWindow(contentViewController: NSHostingController(rootView: TriggerEditor(trigger: AwakeTrigger(name: "Work", rule: Rule(match: .any, conditions: [
+            Condition(kind: .schedule(days: Set(2...6), from: 9 * 60, to: 17 * 60)), Condition(kind: .battery(.atLeast, percent: 50)), Condition(kind: .meeting),
+        ])), isNew: true) { _ in } remove: {}))
+        editor.setFrameOrigin(NSPoint(x: -20_000, y: 0))
+        editor.orderBack(nil)
+        try? await Task.sleep(for: .milliseconds(600))
+        save(await photograph(editor), to: "\(directory)/trigger-editor.png")
         for section in MainSection.allCases {
-            MainWindowController.shared.show(section)
+            let window = MainWindowController.shared.showOutOfSight(section)
             try? await Task.sleep(for: .milliseconds(900))
-            guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.resizable) && $0.isVisible }) else { continue }
             save(await photograph(window), to: "\(directory)/window-\(section.rawValue).png")
             // A page too long for the window is shown a windowful at a time.
             guard let page = longestPage(in: window.contentView), let document = page.documentView else { continue }
