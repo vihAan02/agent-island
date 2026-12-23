@@ -1,0 +1,25 @@
+# A timer of 6 seconds
+  starts: Awake until 12:26 PM
+  ends:   The time is up
+  macOS:  free to sleep
+
+# While a program runs, for 7 seconds
+  starts: Awake while longjob runs
+  ends:   longjob ended
+  macOS:  free to sleep
+
+# Started and ended by a link
+  starts: Awake until you turn it off
+  ends:   Ended by hand
+  macOS:  free to sleep
+
+# A usage limit that resets in an hour, and Claude carries on by itself
+  starts: Awake for agent-island-awake
+  ends:   Usage limit reached. This Mac wakes at 1:23 PM, and Claude carries on
+  macOS:  free to sleep
+
+# The same, and Claude does not
+  starts: Awake for agent-island-awake
+  ends:   Usage limit reached until 1:26 PM. Claude does not carry on by itself then, so this Mac will not wake for it
+  macOS:  free to sleep
+
