@@ -119,6 +119,8 @@ struct SessionReducer: Sendable {
 
         mutating func setMode(plan: Bool, at date: Date) {
             session.planMode = plan
+            // Old transcript lines come with old dates, and a turn's clock never runs backwards.
+            let date = max(date, session.statusChangedAt)
             if isBusy, requests.isEmpty { set(plan ? .plan : .working, detail: session.detail, at: date) }
         }
 
