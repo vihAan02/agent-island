@@ -16,15 +16,16 @@ struct CircleLayout: Identifiable, Equatable {
     var travel: Double = 0
 
     var id: String { session.id }
-    /// The mascot fades in only once the circle has pulled clear of the notch.
-    var contentOpacity: Double { smoothstep(progress, from: 0.45, to: 0.85) }
+    /// The mascot comes into view, and into focus, only as the circle pulls clear of the notch.
+    var contentOpacity: Double { smoothstep(progress, from: 0.7, to: 0.95) }
+    var contentFocus: Double { smoothstep(progress, from: 0.75, to: 1) }
     var contentScale: Double { (0.62 + 0.38 * min(max(progress, 0), 1)) * swell }
     var rect: CGRect {
         CGRect(origin: center, size: .zero).insetBy(dx: -diameter * swell / 2, dy: -diameter * swell / 2)
     }
 
-    /// 1 while it comes out of the notch or goes back in, easing to 0 as it arrives.
-    private var emergence: Double { 1 - smoothstep(progress, from: 0.75, to: 1) }
+    /// 1 while it comes out of the notch or goes back in. It lets go only on arrival.
+    private var emergence: Double { 1 - smoothstep(progress, from: 0.97, to: 1) }
     /// How liquid it is, from 0, rigid, to 1. Only a circle on the move is liquid at all.
     var fluidity: Double { max(emergence, travel) }
     /// And between it and another circle. Two that make room together keep their distance,
@@ -79,6 +80,8 @@ struct CardFrame: Equatable {
     /// 0 is the circle, 1 the full card; on a spring, so it can pass 1 a little.
     var openness: Double
     var details: Double
+    /// Its words come into view and into focus as it grows, and are gone the moment it closes.
+    var clarity: Double
     /// It hangs clear of its circle, with edges of its own, once it has poured out.
     var fluidity: Double { 1 - smoothstep(openness, from: 0.55, to: 0.95) }
 
@@ -88,6 +91,7 @@ struct CardFrame: Equatable {
         self.id = id
         openness = model.cardOpenness.value(at: now)
         details = max(0, model.detailsOpenness.value(at: now))
+        clarity = model.expandedID == id ? pow(min(max((openness - 0.4) / 0.6, 0), 1), 2) : 0
         full = IslandLayout.cardRect(around: circle.center.x, geometry: model.geometry, details: details)
         let start = circle.rect, t = max(0, openness)
         func blend(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }

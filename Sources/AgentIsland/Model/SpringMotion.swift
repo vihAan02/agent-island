@@ -11,20 +11,20 @@ struct SpringMotion: Equatable, Sendable {
         /// 1 settles without overshoot; lower bounces more.
         var damping: Double
 
-        /// A circle pulling out of the notch, and one sliding back in.
-        static let emerge = Tuning(response: 0.5, damping: 0.62)
-        static let retract = Tuning(response: 0.46, damping: 0.95)
+        // The Dynamic Island's own springs, fitted to recordings of its round circle in
+        // the iPhone 17 simulator (iOS 27).
+
+        /// A circle pulling out of the notch or landing after a throw, and one sliding in.
+        static let emerge = Tuning(response: 0.56, damping: 0.7)
+        static let retract = Tuning(response: 0.5, damping: 0.73)
         /// Circles making room for one another.
-        static let reflow = Tuning(response: 0.42, damping: 0.72)
-        /// A dropped circle landing in its place: a livelier swing.
-        static let drop = Tuning(response: 0.5, damping: 0.6)
-        /// A circle swelling under the pointer: quick, with a small bounce.
+        static let reflow = Tuning(response: 0.47, damping: 0.88)
+        /// The card pouring out of its circle or dropping down, and folding away.
+        static let cardOpen = Tuning(response: 0.49, damping: 0.85)
+        static let cardClose = Tuning(response: 0.45, damping: 0.93)
+
+        /// A circle swelling under the pointer, which an iPhone does not have.
         static let hover = Tuning(response: 0.3, damping: 0.55)
-        /// The card pouring out of its circle, dropping down to show more, and
-        /// folding away briskly without a wobble.
-        static let cardOpen = Tuning(response: 0.46, damping: 0.74)
-        static let details = Tuning(response: 0.42, damping: 0.78)
-        static let cardClose = Tuning(response: 0.26, damping: 0.95)
 
         fileprivate var omega: Double { 2 * .pi / response }
         /// When the swing has died down to 1/2500 of where it began. That is a share of
@@ -70,7 +70,7 @@ struct SpringMotion: Equatable, Sendable {
     }
 
     /// Lets go of something held at `value` and moving at `velocity`, towards `target`.
-    mutating func release(from value: Double, velocity: Double, to target: Double, at date: Date, tuning: Tuning = .drop) {
+    mutating func release(from value: Double, velocity: Double, to target: Double, at date: Date, tuning: Tuning = .emerge) {
         self = SpringMotion(from: value, to: target, velocity: velocity, start: date, tuning: tuning)
     }
 

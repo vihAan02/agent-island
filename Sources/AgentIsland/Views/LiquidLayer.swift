@@ -27,9 +27,9 @@ struct LiquidShape: Equatable {
     var card: Body?
     var necks: [Neck] = []
 
-    /// More would mean longer, stringier necks. This much does not quite reach across
-    /// the gap between two circles at rest.
-    static let blur: CGFloat = 6.5
+    /// With this much, a neck thins just as the Dynamic Island's does while a circle
+    /// pulls away, and is still a third of the circle thick when it has nearly arrived.
+    static let blur: CGFloat = 8
 
     init() {}
 
