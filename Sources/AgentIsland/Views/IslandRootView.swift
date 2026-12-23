@@ -1,4 +1,3 @@
-import IslandCore
 import SwiftUI
 
 /// The card showing for one circle, and how far it has opened.

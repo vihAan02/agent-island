@@ -1,5 +1,4 @@
 import Foundation
-import IslandCore
 import Observation
 
 /// User preferences, stored in the standard defaults for the app.

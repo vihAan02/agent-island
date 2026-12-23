@@ -1,4 +1,3 @@
-import IslandCore
 import SwiftUI
 
 /// The main window: a sidebar of pages, and the page on the right.

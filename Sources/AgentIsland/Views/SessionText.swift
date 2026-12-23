@@ -1,5 +1,4 @@
 import Foundation
-import IslandCore
 
 /// The words the hover card and the window use for a session.
 extension AgentSession {

@@ -1,5 +1,4 @@
 import Foundation
-import IslandCore
 
 /// Fake sessions for `--demo`, so the animations can be tuned without live agents.
 ///

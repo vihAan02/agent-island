@@ -1,5 +1,4 @@
 import AppKit
-import IslandCore
 import SwiftUI
 
 /// The app icon, drawn rather than shipped. The Codex side holds a plain stand-in

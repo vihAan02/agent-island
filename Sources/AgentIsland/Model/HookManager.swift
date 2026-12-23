@@ -1,5 +1,4 @@
 import Foundation
-import IslandCore
 import Observation
 
 /// Adds and removes the agents' hooks, and says whether the ones in place still

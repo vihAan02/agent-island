@@ -1,4 +1,3 @@
-import IslandCore
 import SwiftUI
 
 /// Everything the card's drop-down shows, as plain values, so the island can be

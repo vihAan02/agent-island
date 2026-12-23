@@ -1,5 +1,4 @@
 import AppKit
-import IslandCore
 import SwiftUI
 
 /// Clawd, drawn as the sub-pixel grid the CLI draws him with.

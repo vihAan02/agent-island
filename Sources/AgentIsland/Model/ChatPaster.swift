@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import IslandCore
 
 /// Puts a message typed on a card into its chat in the Claude app: opens that chat,
 /// pastes into its message box, and presses Return, just as if it had been typed there.

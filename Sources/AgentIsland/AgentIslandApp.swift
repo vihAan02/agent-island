@@ -1,5 +1,4 @@
 import AppKit
-import IslandCore
 import SwiftUI
 
 @main

@@ -1,5 +1,4 @@
 import AppKit
-import IslandCore
 import SwiftUI
 
 /// `AgentIsland --render <directory>` draws the island offscreen into PNGs.
