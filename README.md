@@ -177,7 +177,6 @@ Run these on the binary inside the bundle: `build/AgentIsland.app/Contents/MacOS
 |---|---|
 | `--demo` | Fake sessions that cycle through every status and effort level |
 | `--render <dir>` | Draws the island, and each page of the window, into PNG files offscreen, then exits |
-| `--render-icon <dir>.iconset` | Writes the app icon at every size (used by `bundle.sh`) |
 | `--probe [seconds]` | Prints the notch geometry and what the watchers find, then exits (default 6 seconds) |
 | `--diagnose` | Logs rebuild and render rates per second to stderr |
 | `--install-hooks` / `--uninstall-hooks` | Adds or removes the Claude hooks, then exits |
@@ -198,7 +197,7 @@ swift build && swift test
 
 The code is split into three parts:
 - `IslandCore` has no UI and holds the event reducer, watchers, parsers, and sprite decoding. All tests live here.
-- `AgentIsland` is the app: the island panel, the main window, the model, and the drawing. The app icon is drawn in code too (`Views/AppIcon.swift`).
+- `AgentIsland` is the app: the island panel, the main window, the model, and the drawing. The app icon is `Resources/AppIcon.icns`.
 - `agent-island-hook` is the hook helper. It uses Darwin only, with no Foundation, so it starts fast.
 
 ## Known limits
