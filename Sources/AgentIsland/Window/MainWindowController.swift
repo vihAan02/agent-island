@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The pages of the main window.
 enum MainSection: String, CaseIterable, Identifiable {
-    case agents, awake, triggers, island, hooks, general
+    case agents, awake, triggers, history, island, hooks, general
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
@@ -13,6 +13,7 @@ enum MainSection: String, CaseIterable, Identifiable {
         case .agents: "circle.grid.2x1.left.filled"
         case .awake: "cup.and.saucer"
         case .triggers: "bolt"
+        case .history: "clock.arrow.circlepath"
         case .island: "slider.horizontal.3"
         case .hooks: "point.3.connected.trianglepath.dotted"
         case .general: "gearshape"

@@ -14,6 +14,7 @@ final class AwakeController {
     private(set) var lid = PowerHelperLink.State.off
     @ObservationIgnored let autoContinue = AutoContinue()
     let triggers = Triggers()
+    let history = AwakeHistory()
 
     /// How long the timer has left, for the menu bar.
     private(set) var timeLeft: String?
@@ -36,6 +37,7 @@ final class AwakeController {
             for index in sessions.indices { sessions[index].goneSince = nil }
             sessions.removeAll { if case .date(let date) = $0.end { date <= Date() } else { false } }
         }
+        history.open(IslandPaths.awakeHistory)
         // One still going from last time stays.
         if !isOn("timer"), let end = settings.awakeAtLaunch.end(from: Date()) { turnOn(end) }
         limits = PowerLimits(onChange: onChange)
@@ -71,7 +73,9 @@ final class AwakeController {
     /// The app is about to quit, and could not take over from a scheduled wake.
     func stop() {
         hold?.cancelWake()
-        if verdict.isHolding { onTurn?(AwakeTurn(isAwake: false, why: "Agent Island quit")) }
+        guard verdict.isHolding else { return }
+        history.end("Agent Island quit")
+        onTurn?(AwakeTurn(isAwake: false, why: "Agent Island quit"))
     }
 
     /// Called when the Mac starts to be kept awake, and when that ends.
@@ -184,12 +188,20 @@ final class AwakeController {
             save()
         }
         let wasHolding = verdict.isHolding
+        var historyLook: Date?
         if new != verdict { verdict = new }
         if new.isHolding {
             wantsNotice = wantsNotice(settings)
             if !wasHolding { onTurn?(AwakeTurn(isAwake: true, why: summary, wantsNotice: wantsNotice)) }
+            if settings.awakeKeepsHistory {
+                historyLook = history.note(Set(last.filter { new.holding.contains($0.id) }.map(\.cause)), now: now)
+            } else {
+                history.end("The history was switched off", now: now)
+            }
         } else if wasHolding {
-            onTurn?(AwakeTurn(isAwake: false, why: AwakeTurn.ending(last, new), wantsNotice: wantsNotice))
+            let why = AwakeTurn.ending(last, new)
+            history.end(why, now: now)
+            onTurn?(AwakeTurn(isAwake: false, why: why, wantsNotice: wantsNotice))
         }
         let isDark = settings.awakeDarkensLid && lidWatch?.isDark == true, display = display(settings)
         hold?.set(new.isHolding ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
@@ -204,7 +216,7 @@ final class AwakeController {
         // After the hold, which has to take over from the wake before it is forgotten.
         if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) }
         let timer = tellTimeLeft(settings.awakeShowsTime, now: now)
-        return [new.nextLook, timer, triggerLook].compactMap(\.self).min()
+        return [new.nextLook, timer, triggerLook, historyLook].compactMap(\.self).min()
     }
 
     /// What becomes of the display, with what each trigger that holds has to say about it.

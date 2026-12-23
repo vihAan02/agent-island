@@ -149,5 +149,5 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Keys that work in every app | Tested, up to macOS taking them and what each does. A real key press is not |
 | Opening at login | Built |
 | What else keeps this Mac awake | Tested |
-| A history, and statistics | Missing |
-| Choosing the menu bar icon | Missing |
+| A history of what kept the Mac awake, and statistics | Tested |
+| Choosing the menu bar icon, or an image of your own | Tested. The window for choosing a file is not |

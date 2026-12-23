@@ -23,6 +23,7 @@ enum IslandPaths {
     static let supportDirectory = library(.applicationSupportDirectory)
     static let cacheDirectory = library(.cachesDirectory)
     static let socketPath = supportDirectory + "/island.sock"
+    static let awakeHistory = supportDirectory + "/awake-history.json"
 
     static let claudeApp = "/Applications/Claude.app"
     static let codexApp = "/Applications/ChatGPT.app"
