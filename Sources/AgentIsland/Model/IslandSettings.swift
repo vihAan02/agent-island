@@ -31,6 +31,15 @@ final class IslandSettings {
     /// with Return. Off, it is only pasted, to send from there.
     var pasteSends: Bool { didSet { save(pasteSends, "pasteSends") } }
 
+    // Keeping the Mac awake.
+    var awakeWhenNeeded: AwakePolicy.WhenNeeded { didSet { save(awakeWhenNeeded.rawValue, "awakeWhenNeeded") } }
+    var awakeWait: TimeInterval { didSet { save(awakeWait, "awakeWait") } }
+    var awakeWithLidClosed: Bool { didSet { save(awakeWithLidClosed, "awakeWithLidClosed") } }
+    var awakeWithDisplayOn: Bool { didSet { save(awakeWithDisplayOn, "awakeWithDisplayOn") } }
+    /// The charge, in percent, at which the Mac may sleep whatever else is going on.
+    var awakeBatteryFloor: Int { didSet { save(awakeBatteryFloor, "awakeBatteryFloor") } }
+    var awakeStopsInLowPower: Bool { didSet { save(awakeStopsInLowPower, "awakeStopsInLowPower") } }
+
     init() {
         watchClaude = defaults.object(forKey: "watchClaude") as? Bool ?? true
         watchCodex = defaults.object(forKey: "watchCodex") as? Bool ?? true
@@ -39,12 +48,22 @@ final class IslandSettings {
         codexPetID = defaults.string(forKey: "codexPetID") ?? PetCatalog.preferredPetID()
         newCircleSide = defaults.string(forKey: "newCircleSide").flatMap(IslandSide.init) ?? .left
         pasteSends = defaults.object(forKey: "pasteSends") as? Bool ?? true
+        awakeWhenNeeded = defaults.string(forKey: "awakeWhenNeeded").flatMap(AwakePolicy.WhenNeeded.init) ?? .wait
+        awakeWait = defaults.object(forKey: "awakeWait") as? Double ?? 1800
+        awakeWithLidClosed = defaults.object(forKey: "awakeWithLidClosed") as? Bool ?? true
+        awakeWithDisplayOn = defaults.object(forKey: "awakeWithDisplayOn") as? Bool ?? false
+        awakeBatteryFloor = defaults.object(forKey: "awakeBatteryFloor") as? Int ?? 15
+        awakeStopsInLowPower = defaults.object(forKey: "awakeStopsInLowPower") as? Bool ?? false
     }
 
     func isWatching(_ kind: AgentKind) -> Bool { kind == .claude ? watchClaude : watchCodex }
 
     /// How long news stays out before its circle tucks away, or nil when it never does.
     var tucksAfter: TimeInterval? { visibility == .popThenTuck ? tuckAfter : nil }
+
+    var awakePolicy: AwakePolicy {
+        AwakePolicy(whenNeeded: awakeWhenNeeded, neededWait: awakeWait, batteryFloor: awakeBatteryFloor, stopsInLowPowerMode: awakeStopsInLowPower)
+    }
 
     private func save(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)

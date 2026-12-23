@@ -96,16 +96,22 @@ enum DevTools {
     // MARK: - Probe
 
     /// `--probe [seconds]`: runs the watchers with no window, and prints what they find
-    /// whenever that changes.
+    /// whenever that changes. With `--keep-awake`, it keeps the Mac awake for the first
+    /// session that turns up.
     private static func probe(_ model: IslandModel, seconds: Int) async {
         let geometry = model.geometry
         print("notch \(geometry.notchRect) \(geometry.hasRealNotch ? "real" : "made up"), circles \(Int(geometry.circleDiameter))pt, panel \(geometry.panelFrame)")
         print("hook socket: \(IslandPaths.socketPath)\nclaude hooks: \(AppEnvironment.shared.hooks.state(for: .claude))")
         var last: [String] = []
         let start = Date()
+        var keepsAwake = CommandLine.arguments.contains("--keep-awake")
         model.onChange = {
             let now = Date()
-            let lines = model.bubbles.map { bubble in
+            if keepsAwake, let first = model.sessions.first {
+                keepsAwake = false
+                Task { model.keepAwake(first, true) }
+            }
+            let lines = [model.awake.summary] + model.bubbles.map { bubble in
                 let session = bubble.session
                 return [
                     bubble.side.map { "\($0.rawValue) \(bubble.rank)" } ?? "no room", session.kind.rawValue, session.status.rawValue,
@@ -117,7 +123,7 @@ enum DevTools {
             }
             guard lines != last else { return }
             last = lines
-            print(String(format: "[%.2fs] %d circle(s)", now.timeIntervalSince(start), lines.count))
+            print(String(format: "[%.2fs] %d circle(s)", now.timeIntervalSince(start), model.bubbles.count))
             lines.forEach { print("  " + $0) }
             fflush(stdout)
         }
@@ -212,6 +218,7 @@ enum DevTools {
         ]
         write("card", columns: 3, [
             ("pouring", await card(after: 0.12, details: false, [])), ("pouring", await card(after: 0.2, details: false, [])), ("open", await card(details: false, [])),
+            ("kept awake", await card(details: false, []) { model in model.keepAwake(model.sessions[0], true) }),
             ("question", await card(details: false, [hook("c", .permissionRequest) { $0.toolSummary = "Bash(git push)" }])),
             ("complete", await card(details: false, [hook("c", .stop)])), ("error", await card(details: false, [hook("c", .stopFailure) { $0.errorText = "Overloaded" }])),
         ])
@@ -239,12 +246,24 @@ enum DevTools {
             hook("c", .userPromptSubmit), registry([("c", "Drag circles between sides", .ultra), ("d", "Fix the flaky test", .low)]),
             hook("d", .permissionRequest) { $0.toolSummary = "Bash(npm test)" }, codex("x", .discovered(cwd: "/tmp/model", title: "Choose a model")), codex("x", .taskStarted),
         ])
+        model.keepAwake(model.sessions[0], true)
         for section in MainSection.allCases {
             MainWindowController.shared.show(section)
             try? await Task.sleep(for: .milliseconds(900))
             guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.resizable) && $0.isVisible }) else { continue }
             save(await photograph(window), to: "\(directory)/window-\(section.rawValue).png")
+            // A page too long for the window is shown from its end as well.
+            guard let page = longestPage(in: window.contentView), let document = page.documentView else { continue }
+            document.scroll(NSPoint(x: 0, y: document.isFlipped ? document.frame.height : 0))
+            save(await photograph(window), to: "\(directory)/window-\(section.rawValue)-end.png")
         }
+    }
+
+    /// The scroll view with the most out of sight, if any has something out of sight.
+    private static func longestPage(in view: NSView?) -> NSScrollView? {
+        func hidden(_ page: NSScrollView) -> CGFloat { (page.documentView?.frame.height ?? 0) - page.contentView.bounds.height }
+        func pages(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(pages) }
+        return view.map(pages)?.filter { hidden($0) > 40 }.max { hidden($0) < hidden($1) }
     }
 
     /// What the window server shows for one of our own windows, which needs no permission.

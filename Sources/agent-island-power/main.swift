@@ -1,8 +1,8 @@
 // The one part of Agent Island that runs as root, for the two things macOS lets only
 // root do: keep a Mac with a closed lid awake, and schedule a wake.
 //
-// launchd starts it when the app connects, and it takes six requests: hold, release,
-// ping, wake, cancel, and status. It never runs anything a client names. Sleep is only
+// launchd starts it when the app connects, and it takes five requests: hold, release,
+// wake, cancel, and status. It never runs anything a client names. Sleep is only
 // off while a client is connected and answering, so an app that quits, crashes, or hangs
 // cannot leave the Mac awake.
 //

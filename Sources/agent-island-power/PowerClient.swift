@@ -34,6 +34,10 @@ struct PowerClient {
 
     /// Runs one command from the command line. Returns the exit code.
     static func run(_ arguments: [String], path: String = socketPath) -> Int32 {
+        if arguments.first == "version" {
+            print(PowerServer.version)
+            return 0
+        }
         guard let client = PowerClient(path: path) else {
             print("The power helper is not installed. Install it with scripts/power-helper.sh install")
             return 1
@@ -60,7 +64,7 @@ struct PowerClient {
             }
             return say(client.ask("release"))
         default:
-            print("usage: status | hold [seconds] | wake <seconds from now> | cancel")
+            print("usage: version | status | hold [seconds] | wake <seconds from now> | cancel")
             return 2
         }
     }

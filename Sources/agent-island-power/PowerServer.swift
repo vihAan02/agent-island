@@ -7,6 +7,8 @@ import os
 /// launchd owns the socket and starts the helper when something connects. It leaves
 /// again once there is nothing to keep an eye on.
 final class PowerServer: @unchecked Sendable {
+    /// Goes up with every change to how the app and the helper talk. The app has its own
+    /// copy of this number, in `PowerHelper`.
     static let version = 1
 
     private static let mostClients = 8
@@ -153,8 +155,6 @@ final class PowerServer: @unchecked Sendable {
         keeper.heard(from: id, at: now)
 
         switch request {
-        case .ping:
-            return "ok"
         case .status:
             return status
         case .hold:

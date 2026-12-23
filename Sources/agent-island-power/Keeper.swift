@@ -26,11 +26,10 @@ struct PowerState: Equatable {
 
 /// Everything a client may ask for. There is nothing else.
 enum Request: Equatable {
-    /// Keep the Mac awake, lid closed or not, for as long as this client stays in touch.
+    /// Keep the Mac awake, lid closed or not. A client says so again every few seconds,
+    /// since one that goes quiet loses its hold.
     case hold
     case release
-    /// Still here. A holding client that goes quiet loses its hold.
-    case ping
     case wake(at: Date)
     /// Forget the scheduled wake, and the hold that comes with it.
     case cancel
@@ -41,7 +40,6 @@ enum Request: Equatable {
         switch (words.first, words.count) {
         case ("hold", 1): self = .hold
         case ("release", 1): self = .release
-        case ("ping", 1): self = .ping
         case ("cancel", 1): self = .cancel
         case ("status", 1): self = .status
         case ("wake", 2):

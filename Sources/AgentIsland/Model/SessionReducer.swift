@@ -53,8 +53,15 @@ struct SessionReducer: Sendable {
         var flash: Flash?
         var quietSince: Date?
         var awaitsBackground = false
-        /// Hidden by the user, until they next send it a message.
+        /// What the last turn left running when it ended.
+        var leftovers = Leftovers()
+        /// When a tool last ran in it, a subagent's included.
+        var lastWork = Date.distantPast
+        /// Hidden by the user, until they next send it a message. Its status is kept up
+        /// all the same, for keeping the Mac awake.
         var dismissedAt: Date?
+        /// Hidden, and done sliding into the notch.
+        var isAway = false
         /// Put away for being finished rather than gone, so it can come straight back.
         var isParked = false
 
@@ -62,8 +69,7 @@ struct SessionReducer: Sendable {
         var isOver: Bool { session.status == .complete || session.status == .idle }
 
         mutating func set(_ status: AgentStatus, detail: String?, at date: Date) {
-            guard dismissedAt == nil else { return }
-            if isParked { (isParked, session.isRetiring) = (false, false) }
+            if isParked, dismissedAt == nil { (isParked, session.isRetiring) = (false, false) }
             if session.status != status {
                 session.status = status
                 session.statusChangedAt = date
@@ -140,7 +146,7 @@ struct SessionReducer: Sendable {
         /// The user sent a message, which brings back a session that was put away.
         mutating func wake(at date: Date) {
             if let dismissedAt, date <= dismissedAt { return }
-            (dismissedAt, isParked, session.isRetiring) = (nil, false, false)
+            (dismissedAt, isAway, isParked, session.isRetiring) = (nil, false, false, false)
         }
     }
 
@@ -152,10 +158,30 @@ struct SessionReducer: Sendable {
 
     /// Sessions that should have a circle, in slot order.
     var visibleSessions: [AgentSession] {
-        order.compactMap { records[$0]?.session }.filter { $0.status != .waiting }
+        order.compactMap { records[$0] }.filter { !$0.isAway }.map(\.session).filter { $0.status != .waiting }
     }
 
     func session(id: String) -> AgentSession? { records[id]?.session }
+
+    /// How far along a session is, whether or not it has a circle. Nil once it is gone.
+    func progress(of id: String) -> SessionProgress? {
+        guard let record = records[id] else { return nil }
+        let session = record.session
+        let stage: SessionProgress.Stage = if record.requests.contains(where: { $0.call != Self.openQuestion }) {
+            .needsUser
+        } else if !record.requests.isEmpty {
+            // Codex carries on while a question of this kind is open.
+            .working
+        } else if record.awaitsBackground {
+            .over
+        } else if record.isBusy || record.flash != nil {
+            .working
+        } else {
+            .over
+        }
+        return SessionProgress(stage: stage, since: record.awaitsBackground ? record.leftovers.at : session.statusChangedAt,
+                               lastWork: record.lastWork, leftovers: record.leftovers)
+    }
 
     /// Whether the session's main agent is still waiting on a call it asked about.
     func isWaiting(_ id: String, on call: String?) -> Bool {
@@ -185,6 +211,7 @@ struct SessionReducer: Sendable {
         record.isHooked = true
         record.quietSince = nil
         record.session.lastActivity = now
+        if [.postToolUse, .postToolUseFailure].contains(hook.name) { record.lastWork = now }
         if record.session.host == .unknown { record.session.host = Self.host(for: hook) }
         // A subagent's own folder, effort and mode say nothing about the session's.
         if isMain {
@@ -279,6 +306,8 @@ struct SessionReducer: Sendable {
             }
 
         case .stop:
+            record.leftovers = Leftovers(tasks: hook.backgroundAgents + hook.backgroundTasks - hook.backgroundShells,
+                                         shells: hook.backgroundShells, wakeups: hook.wakeups, at: now)
             if hook.backgroundAgents > 0 {
                 // Claude goes back to work on its own when they finish.
                 record.session.command = nil
@@ -367,14 +396,15 @@ struct SessionReducer: Sendable {
     }
 
     private func applyRegistryStatus(_ entry: ClaudeRegistryEntry, to record: inout Record, now: Date) {
-        let at = entry.statusUpdatedAt ?? now
-        if let prompted = entry.promptedAt ?? (entry.status == "busy" ? at : nil), record.dismissedAt != nil {
+        let at = entry.statusUpdatedAt ?? now, wasHidden = record.dismissedAt != nil
+        if let prompted = entry.promptedAt ?? (entry.status == "busy" ? at : nil), wasHidden {
             record.wake(at: prompted)
         }
+        let isBack = wasHidden && record.dismissedAt == nil
         record.quietSince = nil
 
         switch entry.status {
-        case "busy" where !record.isHooked || record.session.status == .waiting:
+        case "busy" where !record.isHooked || record.session.status == .waiting || isBack:
             if !record.isBusy || !record.requests.isEmpty { record.resume(at: at) }
         case "waiting" where !record.isHooked && record.requests.isEmpty:
             record.ask(Request(detail: entry.waitingFor == "permission prompt" ? "Needs your approval" : nil), at: at)
@@ -497,6 +527,8 @@ struct SessionReducer: Sendable {
         if session.command != nil || record.awaitsBackground {
             due.append((session.lastActivity.addingTimeInterval(commandTimeout), .silent))
         }
+        // One that is out of sight has nowhere to go.
+        guard !record.isAway else { return due }
         if record.isOver { due.append((session.statusChangedAt.addingTimeInterval(retireCompletedAfter), .done)) }
         if !record.isRegistered || session.status == .error {
             due.append((session.lastActivity.addingTimeInterval(retireStaleAfter), .stale))
@@ -564,7 +596,7 @@ struct SessionReducer: Sendable {
             return
         }
         record.session.isRetiring = false
-        record.session.status = .waiting
+        if record.dismissedAt != nil { record.isAway = true } else { record.session.status = .waiting }
         record.isParked = false
         records[id] = record
     }
@@ -589,10 +621,10 @@ struct SessionReducer: Sendable {
 
     /// The session is gone for good, hidden or not.
     private mutating func retire(_ id: String) {
-        guard let status = records[id]?.session.status else { return }
+        guard let record = records[id] else { return }
         records[id]?.dismissedAt = nil
         records[id]?.isParked = false
         // Nobody would see it leave.
-        if status == .waiting { drop(id: id) } else { records[id]?.session.isRetiring = true }
+        if record.session.status == .waiting || record.isAway { drop(id: id) } else { records[id]?.session.isRetiring = true }
     }
 }
