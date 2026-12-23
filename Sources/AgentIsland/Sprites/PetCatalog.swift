@@ -1,25 +1,22 @@
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
-/// The v2 pet sprite sheet contract: an 8 x 11 grid of 192 x 208 cells.
-struct PetAtlasLayout: Sendable, Equatable {
-    var columns = 8
-    var rows = 11
-    var cellWidth = 192
-    var cellHeight = 208
-    init() {}
-}
-
-/// One animation row: which row, which columns, and how long each frame holds.
+/// One animation of the pet sprite sheet: which row, and how long each of its
+/// frames holds. Rows and timings come from the pet contract shipped with the Codex
+/// app (`hatch-pet/references/animation-rows.md`).
 struct PetAnimation: Sendable, Equatable {
+    /// The v2 sheet is a grid of this many cells.
+    static let sheetColumns = 8, sheetRows = 11
+
     var row: Int
     var durations: [Double]
 
-    var frameCount: Int { durations.count }
     var totalDuration: Double { durations.reduce(0, +) }
 
     /// The column to draw at `time` seconds into the loop.
     func frame(at time: Double) -> Int {
-        guard totalDuration > 0 else { return 0 }
         var remaining = time.truncatingRemainder(dividingBy: totalDuration)
         for (index, duration) in durations.enumerated() {
             if remaining < duration { return index }
@@ -27,20 +24,15 @@ struct PetAnimation: Sendable, Equatable {
         }
         return durations.count - 1
     }
-}
 
-/// Rows and frame timings come from the pet contract shipped with the Codex app
-/// (`hatch-pet/references/animation-rows.md`).
-enum PetAnimations {
-    static let idle = PetAnimation(row: 0, durations: [0.28, 0.11, 0.11, 0.14, 0.14, 0.32])
-    static let runningRight = PetAnimation(row: 1, durations: Array(repeating: 0.12, count: 7) + [0.22])
-    static let runningLeft = PetAnimation(row: 2, durations: Array(repeating: 0.12, count: 7) + [0.22])
-    static let waving = PetAnimation(row: 3, durations: [0.14, 0.14, 0.14, 0.28])
+    /// Finished and idle pets sit still, on the idle row's first frame.
+    static let resting = PetAnimation(row: 0, durations: [1])
     static let jumping = PetAnimation(row: 4, durations: [0.14, 0.14, 0.14, 0.14, 0.28])
     static let failed = PetAnimation(row: 5, durations: Array(repeating: 0.14, count: 7) + [0.24])
     static let waiting = PetAnimation(row: 6, durations: Array(repeating: 0.15, count: 5) + [0.26])
     static let working = PetAnimation(row: 7, durations: Array(repeating: 0.12, count: 5) + [0.22])
     static let review = PetAnimation(row: 8, durations: Array(repeating: 0.15, count: 5) + [0.28])
+    static let all = [resting, jumping, failed, waiting, working, review]
 
     static func animation(for status: AgentStatus, secondsInStatus: Double) -> PetAnimation {
         switch status {
@@ -48,9 +40,9 @@ enum PetAnimations {
         case .question: waiting
         case .plan: review
         case .error: failed
-        // A short celebration, then the pet settles down.
-        case .complete: secondsInStatus < 1.4 ? jumping : idle
-        case .idle, .waiting: idle
+        // Two whole jumps, then the pet settles down.
+        case .complete: secondsInStatus < 2 * jumping.totalDuration ? jumping : resting
+        case .idle, .waiting: resting
         }
     }
 }
@@ -59,155 +51,116 @@ enum PetAnimations {
 /// pet the user hatched into `~/.codex/pets`.
 ///
 /// The art is never copied into this repo. It is read out of the installed app at
-/// runtime and cached under `~/Library/Caches/AgentIsland`.
+/// runtime, and only the frames in use are kept, under `~/Library/Caches/AgentIsland`.
 struct PetCatalog: Sendable {
-    /// Results of the archive lookups, which are the expensive part: parsing the
-    /// Codex app's index costs megabytes of JSON, and the answers never change while
-    /// the app runs.
-    private final class Cache: @unchecked Sendable {
-        static let shared = Cache()
-        private let lock = NSLock()
-        private var petIDs: [String: [String]] = [:]
-        private var imagePaths: [String: String] = [:]
-
-        func petIDs(forArchive path: String, compute: () -> [String]) -> [String] {
-            lock.lock()
-            if let cached = petIDs[path] { lock.unlock(); return cached }
-            lock.unlock()
-
-            let value = compute()
-            lock.lock()
-            petIDs[path] = value
-            lock.unlock()
-            return value
-        }
-
-        func imagePath(key: String, compute: () -> String?) -> String? {
-            lock.lock()
-            let cached = imagePaths[key]
-            lock.unlock()
-            // macOS can purge Caches at any time; a sheet that vanished is extracted again.
-            if let cached, FileManager.default.fileExists(atPath: cached) { return cached }
-
-            let value = compute()
-            lock.lock()
-            if let value { imagePaths[key] = value }
-            lock.unlock()
-            return value
-        }
-    }
-
-    struct Pet: Sendable, Equatable {
-        var id: String
-        var displayName: String
-        /// A file on disk the app can decode. Extracted on demand.
-        var imagePath: String
-    }
-
-    /// The archive the installed Codex app keeps its pets in.
-    static let appArchive = IslandPaths.codexArchives.first(where: FileManager.default.fileExists) ?? IslandPaths.codexArchives[0]
-
-    private let asarPath: String
-    private let petsDirectory: String
-    private let cacheDirectory: String
-
-    init(
-        asarPath: String = PetCatalog.appArchive,
-        petsDirectory: String = IslandPaths.codexPets,
-        cacheDirectory: String = IslandPaths.cacheDirectory
-    ) {
-        self.asarPath = asarPath
-        self.petsDirectory = petsDirectory
-        self.cacheDirectory = cacheDirectory
-    }
+    var archives = IslandPaths.codexArchives
+    var petsDirectory = IslandPaths.codexPets
+    var cacheDirectory = IslandPaths.cacheDirectory
 
     /// Custom pets first, then the pets bundled with the Codex app.
-    func availablePets() -> [Pet] {
-        customPets() + builtInPetIDs().map {
-            Pet(id: $0, displayName: $0.capitalized, imagePath: "")
-        }
+    func petIDs() -> [String] {
+        let custom = customPets().keys.sorted()
+        return custom + builtInPetIDs().filter { !custom.contains($0) }
     }
 
     func builtInPetIDs() -> [String] {
-        Cache.shared.petIDs(forArchive: asarPath) { uncachedBuiltInPetIDs() }
+        Set(archives.flatMap { AsarReader(path: $0).map { sheets(in: $0).keys } ?? [:].keys }).sorted()
     }
 
-    private func uncachedBuiltInPetIDs() -> [String] {
-        guard let reader = AsarReader(path: asarPath) else { return [] }
-        return reader.names(inDirectory: "webview/assets")
-            .compactMap { name -> String? in
-                guard name.hasSuffix(".webp"), let range = name.range(of: "-spritesheet-v") else { return nil }
-                return String(name[name.startIndex..<range.lowerBound])
+    /// The full sheet of every pet in an archive. Names look like
+    /// `codex-spritesheet-v6.922b99db4b.webp`, and each pet also has a small one-row
+    /// sheet named the same way, so the biggest file is the one to use.
+    private func sheets(in reader: AsarReader) -> [String: AsarReader.Entry] {
+        var sheets: [String: AsarReader.Entry] = [:]
+        for (name, entry) in reader.files(inDirectory: "webview/assets") where name.hasSuffix(".webp") {
+            guard let range = name.range(of: "-spritesheet-v") else { continue }
+            let pet = String(name[..<range.lowerBound])
+            if entry.size > sheets[pet]?.size ?? 0 { sheets[pet] = entry }
+        }
+        return sheets
+    }
+
+    /// The user's own pets: the sheet each one's `pet.json` names.
+    func customPets() -> [String: String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: petsDirectory)) ?? []
+        var pets: [String: String] = [:]
+        for name in names {
+            let directory = petsDirectory + "/" + name
+            guard let data = FileManager.default.contents(atPath: directory + "/pet.json"),
+                  let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            let sheet = directory + "/" + ((manifest["spritesheetPath"] as? String) ?? "spritesheet.webp")
+            if FileManager.default.fileExists(atPath: sheet) { pets[(manifest["id"] as? String) ?? name] = sheet }
+        }
+        return pets
+    }
+
+    /// The height of a frame in `frames(for:)`, in pixels.
+    static let frameHeight: CGFloat = 144
+
+    /// The frames `petID` is drawn with: a row for each of `PetAnimation.all`.
+    ///
+    /// Decoding a whole sheet takes a second of processor time, so this is made once,
+    /// and again when the art changes: its date is in the name of the cached copy.
+    func frames(for petID: String) -> CGImage? {
+        for source in [customPets()[petID]].compactMap(\.self) + archives {
+            guard let date = IslandPaths.modified(source) else { continue }
+            let name = "\(petID)@\(Int(date.timeIntervalSince1970)).png", cached = URL(fileURLWithPath: cacheDirectory + "/" + name)
+            if let frames = (try? Data(contentsOf: cached)).flatMap(Self.decode) { return frames }
+
+            let data = source.hasSuffix(".asar")
+                ? AsarReader(path: source).flatMap { reader in sheets(in: reader)[petID].flatMap(reader.data) }
+                : FileManager.default.contents(atPath: source)
+            guard let sheet = data.flatMap(Self.decode), let frames = Self.shrink(sheet) else { continue }
+
+            IslandPaths.ensureDirectory(cacheDirectory)
+            // Frames from older art, and the whole sheets that used to be kept, go.
+            for old in (try? FileManager.default.contentsOfDirectory(atPath: cacheDirectory)) ?? []
+            where old.hasPrefix(petID + "@") || old.hasSuffix(".webp") {
+                try? FileManager.default.removeItem(atPath: cacheDirectory + "/" + old)
             }
-            .reduce(into: Set<String>()) { $0.insert($1) }
-            .sorted()
+            if let file = CGImageDestinationCreateWithURL(cached as CFURL, UTType.png.identifier as CFString, 1, nil) {
+                CGImageDestinationAddImage(file, frames, nil)
+                CGImageDestinationFinalize(file)
+            }
+            return frames
+        }
+        return nil
     }
 
-    func customPets() -> [Pet] {
-        let manager = FileManager.default
-        guard let names = try? manager.contentsOfDirectory(atPath: petsDirectory) else { return [] }
-        return names.compactMap { name in
-            let directory = (petsDirectory as NSString).appendingPathComponent(name)
-            let manifestPath = (directory as NSString).appendingPathComponent("pet.json")
-            guard
-                let data = manager.contents(atPath: manifestPath),
-                let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            else { return nil }
-            let sheet = (manifest["spritesheetPath"] as? String) ?? "spritesheet.webp"
-            let imagePath = (directory as NSString).appendingPathComponent(sheet)
-            guard manager.fileExists(atPath: imagePath) else { return nil }
-            return Pet(
-                id: (manifest["id"] as? String) ?? name,
-                displayName: (manifest["displayName"] as? String) ?? name,
-                imagePath: imagePath
-            )
+    private static func decode(_ data: Data) -> CGImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap {
+            CGImageSourceCreateImageAtIndex($0, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         }
     }
 
-    /// Returns a decodable file for `petID`, extracting it from the app archive once.
-    func imagePath(for petID: String) -> String? {
-        if let custom = customPets().first(where: { $0.id == petID }) { return custom.imagePath }
-        return Cache.shared.imagePath(key: "\(asarPath)#\(cacheDirectory)#\(petID)") {
-            extractBuiltIn(petID: petID)
-        }
-    }
-
-    private func extractBuiltIn(petID: String) -> String? {
-        guard let reader = AsarReader(path: asarPath) else { return nil }
-
-        // Each pet also has a small one-row sheet named the same way, so the biggest
-        // file is the one to use.
-        let sheets = reader.names(inDirectory: "webview/assets").filter {
-            $0.hasPrefix("\(petID)-spritesheet-v") && $0.hasSuffix(".webp")
-        }
-        func size(_ name: String) -> Int { reader.entry(at: "webview/assets/\(name)")?.size ?? 0 }
-        guard let name = sheets.max(by: { size($0) < size($1) }) else { return nil }
-
-        IslandPaths.ensureDirectory(cacheDirectory)
-        let cached = (cacheDirectory as NSString).appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: cached) { return cached }
-
-        guard let data = reader.data(at: "webview/assets/\(name)") else { return nil }
-        do {
-            try data.write(to: URL(fileURLWithPath: cached), options: .atomic)
-            return cached
-        } catch {
-            return nil
+    /// The rows in use, cell by cell so that no frame bleeds into the next.
+    private static func shrink(_ sheet: CGImage) -> CGImage? {
+        let cell = CGSize(width: sheet.width / PetAnimation.sheetColumns, height: sheet.height / PetAnimation.sheetRows)
+        let height = frameHeight, width = (cell.width / cell.height * height).rounded()
+        let rows = PetAnimation.all.count
+        return CGImage.draw(CGSize(width: width * CGFloat(PetAnimation.sheetColumns), height: height * CGFloat(rows)), scale: 1) { context in
+            context.interpolationQuality = .high
+            for (index, animation) in PetAnimation.all.enumerated() {
+                for column in animation.durations.indices {
+                    let origin = CGPoint(x: CGFloat(column) * cell.width, y: CGFloat(animation.row) * cell.height)
+                    guard let frame = sheet.cropping(to: CGRect(origin: origin, size: cell)) else { continue }
+                    context.draw(frame, in: CGRect(x: CGFloat(column) * width, y: CGFloat(rows - 1 - index) * height, width: width, height: height))
+                }
+            }
         }
     }
 
     /// The pet the user picked in the Codex app, when that can be read.
     static func preferredPetID(codexDirectory: String = IslandPaths.codexDirectory) -> String {
-        let statePath = (codexDirectory as NSString).appendingPathComponent(".codex-global-state.json")
         guard
-            let data = FileManager.default.contents(atPath: statePath),
+            let data = FileManager.default.contents(atPath: codexDirectory + "/.codex-global-state.json"),
             let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
             let persisted = root["electron-persisted-atom-state"] as? [String: Any]
         else { return "codex" }
 
         for key in ["selected-pet-avatar-id", "pet-avatar-id", "first-awake-pet-notification-avatar-ids"] {
-            if let value = persisted[key] as? String, !value.isEmpty { return value }
-            if let values = persisted[key] as? [String], let first = values.first, !first.isEmpty { return first }
+            let value = persisted[key] as? String ?? (persisted[key] as? [String])?.first
+            if let value, !value.isEmpty { return value }
         }
         return "codex"
     }

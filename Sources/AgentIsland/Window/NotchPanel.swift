@@ -1,16 +1,9 @@
 import AppKit
-import SwiftUI
 
 /// The transparent overlay that sits over the menu bar, level with the notch.
 final class NotchPanel: NSPanel {
-    init(contentRect: CGRect) {
-        super.init(
-            contentRect: contentRect,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         // Above the menu bar, so the circles can sit in the menu bar strip.
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
@@ -21,7 +14,7 @@ final class NotchPanel: NSPanel {
         hidesOnDeactivate = false
         isMovable = false
         isReleasedWhenClosed = false
-        // Clicks land on the circles only; PanelController flips this per pointer move.
+        // Clicks land on the circles only; PanelController flips this as the pointer moves.
         ignoresMouseEvents = true
         // Buttons work without taking focus. Only the card's message field makes the
         // panel key, so typing there never activates the app or pulls a window forward.
@@ -33,174 +26,71 @@ final class NotchPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Keeps the panel glued to the notch screen and decides when it should take clicks.
+/// Keeps the panel glued to the notch, and decides when it should take clicks.
 @MainActor
 final class PanelController {
-    private(set) var panel: NotchPanel
-    private(set) var geometry: NotchGeometry
-    private var mouseMonitor: Any?
-    private var clickMonitor: Any?
-    private var isExpanded = false
-    private var screenObserver: NSObjectProtocol?
+    private let model: IslandModel
+    private let panel = NotchPanel()
+    private let view: IslandView
+    private var monitors: [Any] = []
 
-    /// Rects, in panel coordinates, that should receive clicks right now.
-    var interactiveRects: [CGRect] = [] {
-        didSet { updateMousePassthrough(for: NSEvent.mouseLocation) }
-    }
-
-    /// Called with the panel-space mouse position, or nil when the pointer is elsewhere.
-    var onHover: ((CGPoint?) -> Void)?
-    /// Called when the user clicks anywhere outside this app, which closes a card.
-    var onOutsideClick: (() -> Void)?
-
-    /// Takes presses on circles: a click opens, a drag moves the circle.
-    weak var pointerTarget: IslandPointerTarget? {
-        didSet { hostingView.pointerTarget = pointerTarget }
-    }
-    private let hostingView: IslandHostingView
-
-    init<Content: View>(@ViewBuilder content: (NotchGeometry) -> Content) {
-        let geometry = NotchGeometry.current()
-        self.geometry = geometry
-        panel = NotchPanel(contentRect: geometry.panelFrame)
-
-        let hosting = IslandHostingView(rootView: AnyView(content(geometry)))
-        hosting.frame = CGRect(origin: .zero, size: geometry.panelFrame.size)
-        hosting.autoresizingMask = [.width, .height]
-        hostingView = hosting
-        panel.contentView = hosting
-        applyFrame()
+    init(model: IslandModel) {
+        self.model = model
+        view = IslandView(model: model)
+        view.onNews = { [weak self] in self?.follow() }
+        view.onPointer = { [weak self] in self?.pointerMoved() }
+        panel.contentView = view
+        follow()
         panel.orderFrontRegardless()
 
-        screenObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateGeometry() }
-        }
-
-        // Global monitors only see events bound for other apps, so this is exactly
-        // "a click somewhere that is not the island".
-        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.onOutsideClick?() }
-        }
-
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
-            MainActor.assumeIsolated { self?.updateMousePassthrough(for: NSEvent.mouseLocation) }
-            _ = event
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { model.geometry = .current() }
         }
     }
 
-    /// The controller lives as long as the app does; this exists for tests and teardown.
-    func stopMonitoring() {
-        if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
-        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
-        clickMonitor = nil
-        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
-        mouseMonitor = nil
-        screenObserver = nil
-    }
-
-    /// Grows the window when the hover card opens, and shrinks it again afterwards.
-    func setExpanded(_ expanded: Bool) {
-        guard isExpanded != expanded else { return }
-        isExpanded = expanded
-        // The card's field is gone; typing goes back to wherever it was.
-        if !expanded { panel.makeFirstResponder(nil) }
-        applyFrame()
-    }
-
-    private func applyFrame() {
-        var frame = geometry.panelFrame
-        if !isExpanded {
-            let height = geometry.compactHeight
-            frame = CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+    /// Fits the panel to what the island shows. It is only as tall as the menu bar
+    /// strip until a card opens: a small window is cheaper to keep on screen.
+    private func follow() {
+        let frame = model.geometry.panelFrame
+        let height = model.cardID == nil ? model.geometry.compactHeight : frame.height
+        let wanted = CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+        if panel.frame != wanted {
+            // The card's field is gone; typing goes back to wherever it was.
+            if model.cardID == nil { panel.makeFirstResponder(nil) }
+            panel.setFrame(wanted, display: false)
         }
-        panel.setFrame(frame, display: true)
+        listen(!model.bubbles.isEmpty)
+        // A circle may have slid out from under a pointer that is holding still.
+        pointerMoved()
     }
 
-    func updateGeometry() {
-        let updated = NotchGeometry.current()
-        guard updated != geometry else { return }
-        geometry = updated
-        applyFrame()
+    /// Watches the pointer for as long as there is a circle for it to meet. These
+    /// only see events bound for other apps; the view reports the ones that are ours.
+    private func listen(_ on: Bool) {
+        guard on == monitors.isEmpty else { return }
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = !on ? [] : [
+            NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+                MainActor.assumeIsolated { self?.pointerMoved() }
+            },
+            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                MainActor.assumeIsolated { self?.model.expand(nil) }
+            },
+            NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                MainActor.assumeIsolated { if let self, event.window !== self.panel { self.model.expand(nil) } }
+                return event
+            },
+        ].compactMap(\.self)
     }
 
-    /// The panel swallows clicks only while the pointer is over a live circle or card.
-    private func updateMousePassthrough(for screenPoint: CGPoint) {
-        let frame = panel.frame
-        let panelPoint = CGPoint(x: screenPoint.x - frame.minX, y: frame.maxY - screenPoint.y)
-        let inside = interactiveRects.contains { $0.contains(panelPoint) }
-        if panel.ignoresMouseEvents == inside {
-            panel.ignoresMouseEvents = !inside
-        }
-        // A little slack below the strip keeps the card open while the pointer
-        // travels towards it.
-        let hoverZone = CGRect(
-            x: frame.minX - 4,
-            y: frame.minY - 12,
-            width: frame.width + 8,
-            height: frame.height + 16
-        )
-        onHover?(hoverZone.contains(screenPoint) ? panelPoint : nil)
-    }
-}
-
-/// What the panel hands presses on circles to.
-@MainActor
-protocol IslandPointerTarget: AnyObject {
-    func circle(at point: CGPoint) -> String?
-    func pressBegan(on id: String, at point: CGPoint)
-    func pressMoved(to point: CGPoint)
-    func pressEnded(at point: CGPoint)
-}
-
-/// Hosts the island and handles presses on circles itself, in AppKit.
-///
-/// SwiftUI gestures in a panel that is rarely key are unreliable for drags, and a
-/// drag has to keep going when the pointer leaves the circle it started on. So a
-/// press on a circle is claimed here, from mouse down to mouse up. The open card is
-/// left to SwiftUI: it is buttons, a form, and a text field.
-final class IslandHostingView: NSHostingView<AnyView> {
-    weak var pointerTarget: IslandPointerTarget?
-    private var isTracking = false
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        // Claim a press on a circle before SwiftUI's own views can.
-        let panel = panelPoint(fromView: convert(point, from: superview))
-        if pointerTarget?.circle(at: panel) != nil { return self }
-        return super.hitTest(point)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let point = panelPoint(event)
-        guard let target = pointerTarget, let id = target.circle(at: point) else {
-            return super.mouseDown(with: event)
-        }
-        isTracking = true
-        target.pressBegan(on: id, at: point)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard isTracking else { return super.mouseDragged(with: event) }
-        pointerTarget?.pressMoved(to: panelPoint(event))
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard isTracking else { return super.mouseUp(with: event) }
-        isTracking = false
-        pointerTarget?.pressEnded(at: panelPoint(event))
-    }
-
-    /// Panel coordinates: origin at the top left, y growing downward.
-    private func panelPoint(_ event: NSEvent) -> CGPoint {
-        panelPoint(fromView: convert(event.locationInWindow, from: nil))
-    }
-
-    private func panelPoint(fromView point: NSPoint) -> CGPoint {
-        isFlipped ? point : CGPoint(x: point.x, y: bounds.height - point.y)
+    private func pointerMoved() {
+        let frame = panel.frame, pointer = NSEvent.mouseLocation
+        let point = CGPoint(x: pointer.x - frame.minX, y: frame.maxY - pointer.y)
+        // A little slack around the strip, for a pointer on its way to the card.
+        let isNear = CGRect(origin: .zero, size: frame.size).insetBy(dx: -4, dy: -12).contains(point)
+        model.setPointer(isNear ? point : nil)
+        // The menu bar gets every click that is not on a circle or the card.
+        let isOurs = isNear && model.takesClicks(at: point) || model.press != nil
+        if panel.ignoresMouseEvents == isOurs { panel.ignoresMouseEvents = !isOurs }
     }
 }

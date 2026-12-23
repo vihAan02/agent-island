@@ -11,87 +11,43 @@ final class IslandSettings {
         /// The circle pops out on a change, then tucks back into the notch.
         case popThenTuck
 
-        var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .stayWhileWorking: "Stay out while working"
-            case .popThenTuck: "Pop, then tuck back"
-            }
-        }
+        var id: Self { self }
+        var label: String { self == .stayWhileWorking ? "Stay out while working" : "Pop, then tuck back" }
     }
 
+    /// Called after any change, so the island can follow without a relaunch.
+    @ObservationIgnored var onChange: () -> Void = {}
     private let defaults = UserDefaults.standard
 
-    /// Called when a Watch toggle flips, so the model can start or stop that agent's
-    /// watchers without a relaunch.
-    @ObservationIgnored var onWatchChanged: ((AgentKind, Bool) -> Void)?
-
-    var watchClaude: Bool {
-        didSet {
-            defaults.set(watchClaude, forKey: "watchClaude")
-            if watchClaude != oldValue { onWatchChanged?(.claude, watchClaude) }
-        }
-    }
-    var watchCodex: Bool {
-        didSet {
-            defaults.set(watchCodex, forKey: "watchCodex")
-            if watchCodex != oldValue { onWatchChanged?(.codex, watchCodex) }
-        }
-    }
-
-    func isWatching(_ kind: AgentKind) -> Bool {
-        switch kind {
-        case .claude: watchClaude
-        case .codex: watchCodex
-        }
-    }
-    var visibility: Visibility {
-        didSet { defaults.set(visibility.rawValue, forKey: "visibility") }
-    }
+    var watchClaude: Bool { didSet { save(watchClaude, "watchClaude") } }
+    var watchCodex: Bool { didSet { save(watchCodex, "watchCodex") } }
+    var visibility: Visibility { didSet { save(visibility.rawValue, "visibility") } }
     /// How long a circle waits before tucking back, in "pop, then tuck" mode.
-    var tuckAfter: TimeInterval {
-        didSet { defaults.set(tuckAfter, forKey: "tuckAfter") }
-    }
-    var codexPetID: String {
-        didSet { defaults.set(codexPetID, forKey: "codexPetID") }
-    }
+    var tuckAfter: TimeInterval { didSet { save(tuckAfter, "tuckAfter") } }
+    var codexPetID: String { didSet { save(codexPetID, "codexPetID") } }
     /// Which side of the notch new circles appear on. Any circle can be dragged across.
-    var newCircleSide: IslandSide {
-        didSet { defaults.set(newCircleSide.rawValue, forKey: "newCircleSide") }
-    }
+    var newCircleSide: IslandSide { didSet { save(newCircleSide.rawValue, "newCircleSide") } }
     /// A message typed on a card is pasted into its chat in the Claude app, then sent
     /// with Return. Off, it is only pasted, to send from there.
-    var pasteSends: Bool {
-        didSet { defaults.set(pasteSends, forKey: "pasteSends") }
-    }
+    var pasteSends: Bool { didSet { save(pasteSends, "pasteSends") } }
 
     init() {
-        defaults.register(defaults: [
-            "watchClaude": true,
-            "watchCodex": true,
-            "visibility": Visibility.stayWhileWorking.rawValue,
-            "tuckAfter": 5.0,
-            "newCircleSide": IslandSide.left.rawValue,
-            "pasteSends": true,
-        ])
-        watchClaude = defaults.bool(forKey: "watchClaude")
-        watchCodex = defaults.bool(forKey: "watchCodex")
-        visibility = Visibility(rawValue: defaults.string(forKey: "visibility") ?? "")
-            ?? .stayWhileWorking
-        tuckAfter = defaults.double(forKey: "tuckAfter")
+        watchClaude = defaults.object(forKey: "watchClaude") as? Bool ?? true
+        watchCodex = defaults.object(forKey: "watchCodex") as? Bool ?? true
+        visibility = defaults.string(forKey: "visibility").flatMap(Visibility.init) ?? .stayWhileWorking
+        tuckAfter = defaults.object(forKey: "tuckAfter") as? Double ?? 5
         codexPetID = defaults.string(forKey: "codexPetID") ?? PetCatalog.preferredPetID()
-        newCircleSide = IslandSide(rawValue: defaults.string(forKey: "newCircleSide") ?? "") ?? .left
-        pasteSends = defaults.bool(forKey: "pasteSends")
+        newCircleSide = defaults.string(forKey: "newCircleSide").flatMap(IslandSide.init) ?? .left
+        pasteSends = defaults.object(forKey: "pasteSends") as? Bool ?? true
     }
 
-    // MARK: - Hooks
+    func isWatching(_ kind: AgentKind) -> Bool { kind == .claude ? watchClaude : watchCodex }
 
-    /// Path to the hook forwarder inside this bundle, or beside the executable when
-    /// running straight out of `swift build`.
-    static var hookBinaryPath: String {
-        let executable = Bundle.main.executableURL?.deletingLastPathComponent()
-        let sibling = executable?.appendingPathComponent("agent-island-hook").path
-        if let sibling, FileManager.default.fileExists(atPath: sibling) { return sibling }
-        return sibling ?? "agent-island-hook"
+    /// How long news stays out before its circle tucks away, or nil when it never does.
+    var tucksAfter: TimeInterval? { visibility == .popThenTuck ? tuckAfter : nil }
+
+    private func save(_ value: Any, _ key: String) {
+        defaults.set(value, forKey: key)
+        onChange()
     }
 }

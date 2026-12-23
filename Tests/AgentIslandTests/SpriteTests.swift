@@ -5,42 +5,30 @@ import Testing
 
 @Suite("Clawd")
 struct ClawdTests {
-    /// Renders a frame the way the terminal does, so a failure is readable.
-    private func render(_ frame: ClawdFrame) -> String {
-        (0..<frame.height).map { y in
-            (0..<frame.width).map { x in frame.isSet(x: x, y: y) ? "#" : "." }.joined()
-        }.joined(separator: "\n")
-    }
-
     @Test("Block characters expand to the right sub-pixels")
     func decodesQuadrants() {
         // ▛ is every quadrant but the lower right; █ is all four.
-        let frame = ClawdSprite.decode(rows: ["\u{259B}\u{2588}"])
-        #expect(frame.isSet(x: 0, y: 0))
-        #expect(frame.isSet(x: 1, y: 0))
-        #expect(frame.isSet(x: 0, y: 1))
+        let frame = ClawdFrame(rows: ["▛█"])
+        #expect(frame.isSet(x: 0, y: 0) && frame.isSet(x: 1, y: 0) && frame.isSet(x: 0, y: 1))
         #expect(!frame.isSet(x: 1, y: 1), "the gap is Clawd's eye")
         #expect(frame.isSet(x: 2, y: 0) && frame.isSet(x: 3, y: 1))
     }
 
-    @Test("Every pose fills the 18 x 6 grid and has two eyes")
-    func posesDecode() {
-        for pose in ClawdPose.allCases {
-            let frame = ClawdSprite.frame(pose)
-            #expect(frame.width == 18 && frame.height == 6)
-            #expect(frame.pixels.contains(true), "\(pose) drew nothing")
+    @Test("Every pose has two eyes, four feet, and a body in one piece", arguments: ClawdPose.allCases)
+    func posesDecode(pose: ClawdPose) {
+        let frame = ClawdFrame(pose)
+        func run(_ y: Int) -> [Bool] { (0..<ClawdFrame.width).map { frame.isSet(x: $0, y: y) } }
 
-            // The eyes are unlit sub-pixels inside the head band.
-            let headGaps = (0..<18).filter { x in !frame.isSet(x: x, y: 0) || !frame.isSet(x: x, y: 1) }
-            #expect(headGaps.count >= 2, "\(pose) lost its eyes")
-        }
+        // The eyes are unlit sub-pixels inside the head band.
+        #expect((3..<15).filter { !run(0)[$0] || !run(1)[$0] }.count == 2)
+        #expect(run(4).filter(\.self).count == 4 && !run(5).contains(true))
+        // Every foot hangs off the torso, so none of them floats.
+        #expect(zip(run(3), run(4)).allSatisfy { torso, foot in torso || !foot })
     }
 
-    @Test("Looking left and right are different frames")
+    @Test("Poses are different frames")
     func posesDiffer() {
-        #expect(ClawdSprite.frame(.lookLeft) != ClawdSprite.frame(.lookRight))
-        #expect(ClawdSprite.frame(.standing) != ClawdSprite.frame(.armsUp))
-        #expect(render(ClawdSprite.frame(.standing)).contains("#"))
+        #expect(Set(ClawdPose.allCases.map { ClawdFrame($0).pixels }).count == ClawdPose.allCases.count)
     }
 
     @Test("Each status gets its own pose loop")
@@ -63,74 +51,45 @@ struct ClawdTests {
 struct PetTests {
     @Test("Frame timings walk the row and loop")
     func frameSelection() {
-        let idle = PetAnimations.idle
-        #expect(idle.frameCount == 6)
-        #expect(idle.frame(at: 0) == 0)
-        #expect(idle.frame(at: 0.30) == 1)
-        #expect(idle.frame(at: idle.totalDuration - 0.01) == 5)
-        #expect(idle.frame(at: idle.totalDuration + 0.01) == 0, "the loop wraps")
+        let working = PetAnimation.working
+        #expect(working.frame(at: 0) == 0)
+        #expect(working.frame(at: 0.13) == 1)
+        #expect(working.frame(at: working.totalDuration - 0.01) == 5)
+        #expect(working.frame(at: working.totalDuration + 0.01) == 0, "the loop wraps")
     }
 
     @Test("Statuses map onto the contract's rows")
     func statusRows() {
-        #expect(PetAnimations.animation(for: .working, secondsInStatus: 0).row == 7)
-        #expect(PetAnimations.animation(for: .question, secondsInStatus: 0).row == 6)
-        #expect(PetAnimations.animation(for: .plan, secondsInStatus: 0).row == 8)
-        #expect(PetAnimations.animation(for: .error, secondsInStatus: 0).row == 5)
-        #expect(PetAnimations.animation(for: .complete, secondsInStatus: 0.2).row == 4)
-        #expect(PetAnimations.animation(for: .complete, secondsInStatus: 9).row == 0)
-        #expect(PetAnimations.animation(for: .idle, secondsInStatus: 0).row == 0)
+        #expect(PetAnimation.animation(for: .working, secondsInStatus: 0).row == 7)
+        #expect(PetAnimation.animation(for: .question, secondsInStatus: 0).row == 6)
+        #expect(PetAnimation.animation(for: .plan, secondsInStatus: 0).row == 8)
+        #expect(PetAnimation.animation(for: .error, secondsInStatus: 0).row == 5)
+        #expect(PetAnimation.animation(for: .complete, secondsInStatus: 0.2).row == 4)
+        #expect(PetAnimation.animation(for: .complete, secondsInStatus: 9).row == 0)
+        #expect(PetAnimation.animation(for: .idle, secondsInStatus: 0).row == 0)
     }
 
-    @Test("The sprite sheet is read out of the installed Codex app", .enabled(if: codexAppInstalled))
+    @Test("Frames come out of the installed Codex app, and out of the cache after that", .enabled(if: codexAppInstalled))
     func readsInstalledPet() throws {
-        let catalog = PetCatalog(cacheDirectory: NSTemporaryDirectory() + "agent-island-tests")
-        let pets = catalog.builtInPetIDs()
-        #expect(pets.contains("codex"))
-
-        let path = try #require(catalog.imagePath(for: "codex"))
-        let data = try #require(FileManager.default.contents(atPath: path))
-        #expect(data.prefix(4) == Data("RIFF".utf8), "expected a webp sheet")
-        #expect(data.count > 100_000)
-    }
-
-    @Test("The asar index resolves a known path", .enabled(if: codexAppInstalled))
-    func readsAsarIndex() throws {
-        let reader = try #require(AsarReader(path: PetCatalog.appArchive))
-        let names = reader.names(inDirectory: "webview/assets")
-        #expect(!names.isEmpty)
-
-        let sheet = try #require(names.first { $0.hasPrefix("codex-spritesheet-v") })
-        let entry = try #require(reader.entry(at: "webview/assets/\(sheet)"))
-        #expect(entry.size > 0)
-    }
-}
-
-@Suite("Pet catalog cache")
-struct PetCatalogCacheTests {
-    @Test("Asking twice gives the same pets and the same sheet", .enabled(if: codexAppInstalled))
-    func cachedAnswersMatch() throws {
-        let catalog = PetCatalog(cacheDirectory: NSTemporaryDirectory() + "agent-island-cache-\(UUID().uuidString)")
-        let first = catalog.builtInPetIDs()
-        #expect(!first.isEmpty)
-        #expect(catalog.builtInPetIDs() == first)
-
-        let path = try #require(catalog.imagePath(for: "codex"))
-        #expect(catalog.imagePath(for: "codex") == path)
-    }
-
-    @Test("A sheet purged from the cache is extracted again", .enabled(if: codexAppInstalled))
-    func purgedSheetComesBack() throws {
         let directory = NSTemporaryDirectory() + "agent-island-cache-\(UUID().uuidString)"
         defer { try? FileManager.default.removeItem(atPath: directory) }
         let catalog = PetCatalog(cacheDirectory: directory)
+        #expect(catalog.builtInPetIDs().contains("codex"))
 
-        let path = try #require(catalog.imagePath(for: "codex"))
-        #expect(path.hasPrefix(directory), "each cache directory gets its own copy")
-        try FileManager.default.removeItem(atPath: path)
+        let frames = try #require(catalog.frames(for: "codex"))
+        #expect(frames.height == PetAnimation.all.count * Int(PetCatalog.frameHeight))
+        let cached = try FileManager.default.contentsOfDirectory(atPath: directory)
+        #expect(cached.count == 1)
+        #expect(catalog.frames(for: "codex")?.width == frames.width)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory) == cached)
+    }
 
-        #expect(catalog.imagePath(for: "codex") == path)
-        #expect(FileManager.default.fileExists(atPath: path))
+    @Test("The archive's index leads to each file", .enabled(if: codexAppInstalled))
+    func readsAsarIndex() throws {
+        let sheets = IslandPaths.codexArchives.compactMap(AsarReader.init).flatMap { reader in
+            reader.files(inDirectory: "webview/assets").filter { $0.key.hasPrefix("codex-spritesheet-v") }.map { reader.data(for: $0.value)?.count == $0.value.size }
+        }
+        #expect(!sheets.isEmpty && sheets.allSatisfy(\.self))
     }
 }
 
@@ -139,13 +98,13 @@ struct PetCatalogFallbackTests {
     @Test("A missing app yields no pets rather than a crash")
     func handlesMissingApp() {
         let catalog = PetCatalog(
-            asarPath: "/nope/app.asar",
+            archives: ["/nope/app.asar"],
             petsDirectory: "/nope/pets",
             cacheDirectory: NSTemporaryDirectory()
         )
         #expect(catalog.builtInPetIDs().isEmpty)
         #expect(catalog.customPets().isEmpty)
-        #expect(catalog.imagePath(for: "codex") == nil)
+        #expect(catalog.frames(for: "codex") == nil)
     }
 
     @Test("A hatched pet in ~/.codex/pets is found")
@@ -162,13 +121,10 @@ struct PetCatalogFallbackTests {
         try Data(manifest.utf8).write(to: URL(fileURLWithPath: petDirectory + "/pet.json"))
         try Data("RIFF".utf8).write(to: URL(fileURLWithPath: petDirectory + "/spritesheet.webp"))
 
-        let catalog = PetCatalog(asarPath: "/nope", petsDirectory: root, cacheDirectory: root)
-        let pets = catalog.customPets()
-        #expect(pets.count == 1)
-        #expect(pets.first?.displayName == "Sparky")
-        #expect(catalog.imagePath(for: "sparky") == petDirectory + "/spritesheet.webp")
+        let catalog = PetCatalog(archives: ["/nope"], petsDirectory: root, cacheDirectory: root)
+        #expect(catalog.customPets() == ["sparky": petDirectory + "/spritesheet.webp"])
     }
 }
 
 /// The pet tests read real art out of ChatGPT.app, so they only run where it is installed.
-private let codexAppInstalled = FileManager.default.fileExists(atPath: PetCatalog.appArchive)
+private let codexAppInstalled = !PetCatalog().builtInPetIDs().isEmpty

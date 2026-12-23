@@ -17,12 +17,8 @@ struct AgentIslandApp: App {
 final class AppEnvironment {
     static let shared = AppEnvironment()
 
-    let settings = IslandSettings()
     let hooks = HookManager()
-    lazy var model = IslandModel(
-        settings: settings,
-        demoMode: CommandLine.arguments.contains("--demo")
-    )
+    let model = IslandModel(settings: IslandSettings())
 }
 
 @MainActor
@@ -31,138 +27,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Posted by a second copy of the app, launched from somewhere else, asking this
     /// one to show its window before the second copy quits.
-    nonisolated static let openWindowNotification = Notification.Name("com.agentisland.app.openWindow")
+    private static let openWindow = Notification.Name("com.agentisland.app.openWindow")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        let arguments = CommandLine.arguments
+        let arguments = CommandLine.arguments, model = AppEnvironment.shared.model
+
+        // For scripting, and for the README.
+        for (flag, install) in [("--install-hooks", true), ("--uninstall-hooks", false)] where arguments.contains(flag) {
+            return changeHooks(install: install)
+        }
+        #if DEBUG
+        if DevTools.run(arguments, model: model) { return }
+        let isDemo = arguments.contains("--demo")
+        #else
+        let isDemo = false
+        #endif
 
         // One copy at a time: two would fight over the hook socket.
-        let isTool = arguments.contains { $0.hasPrefix("--") && $0 != "--demo" }
-        if !isTool, !SingleInstance.acquire() {
+        guard SingleInstance.acquire() else {
             NSLog("Agent Island is already running; asking it to show its window")
-            DistributedNotificationCenter.default().postNotificationName(
-                Self.openWindowNotification,
-                object: nil,
-                userInfo: nil,
-                deliverImmediately: true
-            )
-            NSApp.terminate(nil)
-            return
+            DistributedNotificationCenter.default().postNotificationName(Self.openWindow, object: nil, deliverImmediately: true)
+            return NSApp.terminate(nil)
         }
 
-        // `--probe [seconds]` prints what the watchers can see and exits. Used to check
-        // detection, and with scripts/simulate.sh to check the hook path headlessly.
-        if let index = arguments.firstIndex(of: "--probe") {
-            let seconds = arguments.count > index + 1 ? Int(arguments[index + 1]) : nil
-            Task { await ProbeMode.run(seconds: seconds ?? 6) }
-            return
+        panelController = PanelController(model: model)
+        if !isDemo {
+            AppEnvironment.shared.hooks.updateInstalledHooks()
+            model.start()
+            openWindowAtLaunchIfWanted()
         }
-
-        // `--install-hooks` / `--uninstall-hooks` for scripting and for the README.
-        if arguments.contains("--install-hooks") {
-            runHookCommand(install: true)
-            return
-        }
-        if arguments.contains("--uninstall-hooks") {
-            runHookCommand(install: false)
-            return
-        }
-
-        // `--render <dir>` draws the island offscreen and exits. Used for visual checks.
-        if let index = arguments.firstIndex(of: "--render") {
-            let directory = arguments.count > index + 1
-                ? arguments[index + 1]
-                : FileManager.default.currentDirectoryPath
-            RenderMode.run(outputDirectory: directory)
-            NSApp.terminate(nil)
-            return
-        }
-
-        let model = AppEnvironment.shared.model
-        let controller = PanelController { geometry in
-            IslandRootView(geometry: geometry, model: model)
-        }
-        panelController = controller
-
-        model.geometry = controller.geometry
-        model.onLayoutChanged = { [weak controller] rects in
-            controller?.interactiveRects = rects
-        }
-        controller.onHover = { [weak model] point in
-            model?.setPointer(point)
-        }
-        controller.pointerTarget = model
-        controller.onOutsideClick = { [weak model] in
-            model?.collapse()
-        }
-        model.onExpansionChanged = { [weak controller] expanded in
-            controller?.setExpanded(expanded)
-        }
-
-        AppEnvironment.shared.hooks.updateInstalledHooks()
-        model.start()
-
-        DistributedNotificationCenter.default().addObserver(
-            forName: Self.openWindowNotification,
-            object: nil,
-            queue: .main
-        ) { _ in
+        DistributedNotificationCenter.default().addObserver(forName: Self.openWindow, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { MainWindowController.shared.show() }
         }
-
-        openWindowAtLaunchIfWanted()
     }
 
-    /// Opening the app from Finder, Spotlight, or the Dock while it is already
-    /// running shows the window.
+    /// Opening the app from Finder, Spotlight, or the Dock while it is already running
+    /// shows the window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         MainWindowController.shared.show()
         return false
     }
 
     /// Closing the window only hides it; the island keeps running in the menu bar.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        false
-    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// A launch you asked for opens the window. A launch at login, or one of the
-    /// developer modes, keeps to the menu bar.
+    /// A launch you asked for opens the window. A launch at login keeps to the menu bar.
     ///
     /// The very first launch opens on Hooks, so the choice about touching
     /// `~/.claude/settings.json` is made there rather than in a modal alert.
     private func openWindowAtLaunchIfWanted() {
-        guard !CommandLine.arguments.contains("--demo"), !launchedAsLoginItem else { return }
+        let launch = NSAppleEventManager.shared().currentAppleEvent
+        if launch?.eventID == Self.code("oapp"), launch?.paramDescriptor(forKeyword: Self.code("prdt"))?.enumCodeValue == Self.code("lgit") { return }
 
-        let defaults = UserDefaults.standard
-        let firstRun = !defaults.bool(forKey: "askedAboutHooks")
-        defaults.set(true, forKey: "askedAboutHooks")
-
+        let isFirst = !UserDefaults.standard.bool(forKey: "askedAboutHooks")
+        UserDefaults.standard.set(true, forKey: "askedAboutHooks")
         let needsHooks = AppEnvironment.shared.hooks.state(for: .claude) != .installed
-        MainWindowController.shared.show(firstRun && needsHooks ? .hooks : .agents)
+        MainWindowController.shared.show(isFirst && needsHooks ? .hooks : .agents)
     }
 
-    /// True when macOS started the app as a login item.
-    private var launchedAsLoginItem: Bool {
-        guard
-            let event = NSAppleEventManager.shared().currentAppleEvent,
-            event.eventID == Self.fourCharCode("oapp")
-        else { return false }
-        return event.paramDescriptor(forKeyword: Self.fourCharCode("prdt"))?.enumCodeValue
-            == Self.fourCharCode("lgit")
-    }
+    private static func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
 
-    private static func fourCharCode(_ code: String) -> UInt32 {
-        code.utf8.reduce(0) { $0 << 8 | UInt32($1) }
-    }
-
-    private func runHookCommand(install: Bool) {
-        let hooks = AppEnvironment.shared.hooks
-        let succeeded = install ? hooks.install(.claude) : hooks.uninstall(.claude)
-        if succeeded {
-            print(install
-                ? "Claude hooks installed in \(IslandPaths.claudeSettings)\nHook binary: \(IslandSettings.hookBinaryPath)"
-                : "Claude hooks removed from \(IslandPaths.claudeSettings)")
+    private func changeHooks(install: Bool) {
+        let hooks = AppEnvironment.shared.hooks, path = HookManager.settingsPath(for: .claude)
+        if install ? hooks.install(.claude) : hooks.uninstall(.claude) {
+            print(install ? "Claude hooks installed in \(path)\nHook binary: \(HookManager.helperPath)" : "Claude hooks removed from \(path)")
         } else {
             print("Failed: \(hooks.errors[.claude] ?? "unknown error")")
         }
@@ -172,73 +101,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// The menu bar menu: what is running, what to watch, hooks, and the way into the window.
 struct IslandMenu: View {
-    @Bindable var model: IslandModel
+    let model: IslandModel
     let hooks: HookManager
 
     var body: some View {
-        let _ = Diagnostics.count("menu-body")
-        let settings = model.settings
+        @Bindable var settings = model.settings
 
         Text(model.summary)
-
         Button("Open Agent Island\u{2026}") { MainWindowController.shared.show(.agents) }
             .keyboardShortcut("o")
-
         Divider()
 
-        Toggle("Watch Claude Code", isOn: Binding(
-            get: { settings.watchClaude },
-            set: { settings.watchClaude = $0 }
-        ))
-        Toggle("Watch Codex", isOn: Binding(
-            get: { settings.watchCodex },
-            set: { settings.watchCodex = $0 }
-        ))
-
-        Picker("Circles", selection: Binding(
-            get: { settings.visibility },
-            set: { settings.visibility = $0 }
-        )) {
-            ForEach(IslandSettings.Visibility.allCases) { option in
-                Text(option.label).tag(option)
-            }
+        Toggle("Watch Claude Code", isOn: $settings.watchClaude)
+        Toggle("Watch Codex", isOn: $settings.watchCodex)
+        Picker("Circles", selection: $settings.visibility) {
+            ForEach(IslandSettings.Visibility.allCases) { Text($0.label) }
         }
-
-        Menu("Codex Pet") {
-            ForEach(PetSpriteStore.shared.availablePetIDs(), id: \.self) { pet in
-                Button {
-                    settings.codexPetID = pet
-                } label: {
-                    Text(pet == settings.codexPetID ? "\u{2713} \(pet.capitalized)" : pet.capitalized)
-                }
-            }
+        Picker("Codex Pet", selection: $settings.codexPetID) {
+            ForEach(PetStore.shared.ids, id: \.self) { Text(PetStore.name(for: $0)) }
         }
-
+        .task { await PetStore.shared.loadIDs() }
         Divider()
 
-        hookButton(.claude, name: "Claude")
-        hookButton(.codex, name: "Codex")
-
+        ForEach(AgentKind.allCases, id: \.self, content: hookButton)
         Divider()
 
         Button("Quit Agent Island") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 
-    @ViewBuilder
-    private func hookButton(_ kind: AgentKind, name: String) -> some View {
-        switch hooks.state(for: kind) {
-        case .notInstalled:
-            Button("Add \(name) Hooks") { run { hooks.install(kind) } }
-        case .installed:
-            Button("Remove \(name) Hooks") { run { hooks.uninstall(kind) } }
-        case .elsewhere:
-            Button("Repair \(name) Hooks") { run { hooks.install(kind) } }
+    private func hookButton(_ kind: AgentKind) -> some View {
+        let state = hooks.state(for: kind)
+        let verb = switch state {
+        case .notInstalled: "Add"
+        case .installed: "Remove"
+        case .elsewhere: "Repair"
         }
-    }
-
-    /// A failed change opens the Hooks page, where the error is shown.
-    private func run(_ change: () -> Bool) {
-        if !change() { MainWindowController.shared.show(.hooks) }
+        return Button("\(verb) \(kind.name) Hooks") {
+            // A failed change opens the Hooks page, where the error is shown.
+            let worked = state == .installed ? hooks.uninstall(kind) : hooks.install(kind)
+            if !worked { MainWindowController.shared.show(.hooks) }
+        }
     }
 }
