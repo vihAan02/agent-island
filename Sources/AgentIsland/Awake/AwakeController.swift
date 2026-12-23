@@ -39,6 +39,7 @@ final class AwakeController {
         // One still going from last time stays.
         if !isOn("timer"), let end = settings.awakeAtLaunch.end(from: Date()) { turnOn(end) }
         limits = PowerLimits(onChange: onChange)
+        triggers.onChange = onChange
         lidWatch = LidWatch(onChange: onChange)
         hold = PowerHold { [weak self] date in
             Task { @MainActor in

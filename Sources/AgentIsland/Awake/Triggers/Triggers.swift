@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 
 /// The user's triggers, and which of them hold right now.
@@ -18,6 +18,11 @@ final class Triggers {
     @ObservationIgnored private var load = ProcessorLoad()
     @ObservationIgnored private var last: (sensors: Set<Sensor>, read: Surroundings)?
     @ObservationIgnored private let meetings = Meetings()
+    @ObservationIgnored private var folders: FolderWatch?
+    @ObservationIgnored private var scripts: ScriptRunner?
+    @ObservationIgnored private var signals = Signals()
+    /// Called when a reading that was being waited for is in.
+    @ObservationIgnored var onChange: @MainActor @Sendable () -> Void = {}
     private static let storageKey = "awakeTriggers", focusKey = "awakeFocusIsOn"
     /// How often to read what does not announce itself.
     static let interval: TimeInterval = 10
@@ -61,6 +66,7 @@ final class Triggers {
         guard !conditions.isEmpty else {
             if !met.isEmpty { met = [] }
             if !heldBack.isEmpty { heldBack = [] }
+            (folders, scripts) = (nil, nil)
             return nil
         }
         let sensors = Set(conditions.compactMap(\.sensor))
@@ -83,6 +89,7 @@ final class Triggers {
         }
         var surroundings = Surroundings(date: now, power: power)
         defer { last = (sensors, surroundings) }
+        watch(sensors)
         for sensor in sensors {
             switch sensor {
             case .calendar: surroundings.isInMeeting = meetings.isInMeeting(at: now)
@@ -91,11 +98,42 @@ final class Triggers {
             case .cpu: surroundings.cpu = load.read(at: now)
             case .capture: (surroundings.isPlayingSound, surroundings.isCapturing) = (Capture.isPlayingSound(), Capture.isCapturing())
             case .focus: surroundings.isFocused = defaults.bool(forKey: Self.focusKey)
+            case .apps:
+                surroundings.apps = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+                surroundings.appInFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            case .signals: surroundings.signals = signals
+            case .program(let name): surroundings.programs[name] = AwakeEnds.isRunning(process: name)
+            case .folder(let path): surroundings.folders[path] = folders?.lastChange(in: path)
+            case .script(let path, let seconds): surroundings.scripts[path] = scripts?.answer(of: path, every: Double(seconds), now: now)
             }
         }
         return surroundings
     }
 
+    /// Starts and stops the readers that go on between looks.
+    private func watch(_ sensors: Set<Sensor>) {
+        let paths = Set(sensors.compactMap { if case .folder(let path) = $0 { path } else { nil } })
+        if folders == nil, !paths.isEmpty { folders = FolderWatch() }
+        folders?.watch(paths)
+        let own = Set(sensors.compactMap { if case .script(let path, _) = $0 { path } else { nil } })
+        if scripts == nil, !own.isEmpty {
+            scripts = ScriptRunner { [weak self] in
+                self?.last = nil
+                self?.onChange()
+            }
+        }
+        scripts?.keep(own)
+    }
+
+    /// Told by a link. Any trigger with that signal looks again.
+    func setSignal(_ name: String, _ isOn: Bool, at now: Date = Date()) {
+        signals.set(name, isOn, at: now)
+        last = nil
+    }
+
     /// Told by the Focus filter, which macOS runs when a Focus with it goes on or off.
-    func setFocused(_ isOn: Bool) { defaults.set(isOn, forKey: Self.focusKey) }
+    func setFocused(_ isOn: Bool) {
+        defaults.set(isOn, forKey: Self.focusKey)
+        last = nil
+    }
 }

@@ -85,7 +85,9 @@ final class IslandModel {
     // MARK: - Lifecycle
 
     func start() {
-        let server = HookSocketServer { [weak self] hook, reply in
+        let server = HookSocketServer { [weak self] link in
+            Task { @MainActor in self?.follow(link) }
+        } onEvent: { [weak self] hook, reply in
             // With no model to hold it, the reply channel closes and the hook goes on
             // without an answer.
             Task { @MainActor in self?.handle(hook, reply: reply) }

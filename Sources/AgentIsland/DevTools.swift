@@ -105,7 +105,7 @@ enum DevTools {
     /// `--sensors [seconds]`: prints everything the triggers go by, once, after that long.
     /// Asks for no permission.
     private static func sensors(after seconds: Double) async {
-        let triggers = Triggers(), power = PowerLimits {}, sensors = Set(Sensor.allCases)
+        let triggers = Triggers(), power = PowerLimits {}, sensors = Sensor.general
         _ = triggers.read(sensors, power: power.reading, now: Date())
         try? await Task.sleep(for: .seconds(seconds))
         let now = triggers.read(sensors, power: power.reading, now: Date())
@@ -296,13 +296,19 @@ enum DevTools {
         SleepBlockers.sample = [.init(id: 1, name: "Music", reasons: ["Playing"]), .init(id: 2, name: "backupd", reasons: ["Backing up"])]
         let menu = NSHostingMenu(rootView: IslandMenu(model: model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper))
         try? outline(menu).write(toFile: "\(directory)/menu.txt", atomically: true, encoding: .utf8)
-        let editor = NSWindow(contentViewController: NSHostingController(rootView: TriggerEditor(trigger: AwakeTrigger(name: "Work", rule: Rule(match: .any, conditions: [
-            Condition(kind: .schedule(days: Set(2...6), from: 9 * 60, to: 17 * 60)), Condition(kind: .battery(.atLeast, percent: 50)), Condition(kind: .meeting),
-        ])), isNew: true) { _ in } remove: {}))
-        editor.setFrameOrigin(NSPoint(x: -20_000, y: 0))
-        editor.orderBack(nil)
-        try? await Task.sleep(for: .milliseconds(600))
-        save(await photograph(editor), to: "\(directory)/trigger-editor.png")
+        for (name, conditions) in [
+            ("editor", [Condition.Kind.schedule(days: Set(2...6), from: 9 * 60, to: 17 * 60), .battery(.atLeast, percent: 50), .meeting]),
+            ("editor-apps", [.app(id: "com.apple.FinalCut", name: "Final Cut Pro"), .folder(path: "/Movies/Renders", minutes: 5), .signal(name: "build", minutes: 5)]),
+        ] {
+            let trigger = AwakeTrigger(name: "Work", rule: Rule(match: .any, conditions: conditions.map { Condition(kind: $0) }))
+            let editor = NSWindow(contentViewController: NSHostingController(rootView: TriggerEditor(trigger: trigger, isNew: true) { _ in } remove: {}))
+            editor.isReleasedWhenClosed = false
+            editor.setFrameOrigin(NSPoint(x: -20_000, y: 0))
+            editor.orderBack(nil)
+            try? await Task.sleep(for: .milliseconds(600))
+            save(await photograph(editor), to: "\(directory)/trigger-\(name).png")
+            editor.close()
+        }
         for section in MainSection.allCases {
             let window = MainWindowController.shared.showOutOfSight(section)
             try? await Task.sleep(for: .milliseconds(900))

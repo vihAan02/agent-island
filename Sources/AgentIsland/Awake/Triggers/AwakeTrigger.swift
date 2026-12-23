@@ -56,6 +56,16 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case sound
         case capture
         case focus
+        /// An app is open, or in front of the others.
+        case app(id: String, name: String)
+        case appInFront(id: String, name: String)
+        case program(name: String)
+        /// Something in the folder changed in the last few minutes.
+        case folder(path: String, minutes: Int)
+        /// A named flag is on, and was said to be in the last few minutes. 0 for no limit.
+        case signal(name: String, minutes: Int)
+        /// The user's own script, run every so many seconds, last printed `on`.
+        case script(path: String, seconds: Int)
     }
 
     var id = UUID()
@@ -77,6 +87,12 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case .sound: now.isPlayingSound
         case .capture: now.isCapturing
         case .focus: now.isFocused
+        case .app(let id, _): id.isEmpty ? nil : now.apps?.contains(id)
+        case .appInFront(let id, _): id.isEmpty ? nil : now.apps == nil ? nil : now.appInFront == id
+        case .program(let name): now.programs[name]
+        case .folder(let path, let minutes): now.folders[path].map { now.date.timeIntervalSince($0) < Double(minutes) * 60 }
+        case .signal(let name, let minutes): name.isEmpty ? nil : now.signals?.isOn(name, within: Double(minutes) * 60, at: now.date)
+        case .script(let path, _): now.scripts[path]
         }
         return holds.map { $0 != isNot }
     }
@@ -91,6 +107,11 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case .cpu: .cpu
         case .sound, .capture: .capture
         case .focus: .focus
+        case .app, .appInFront: .apps
+        case .program(let name): name.isEmpty ? nil : .program(name)
+        case .folder(let path, _): path.isEmpty ? nil : .folder(path)
+        case .signal: .signals
+        case .script(let path, let seconds): path.isEmpty ? nil : .script(path, seconds: seconds)
         }
     }
 
@@ -132,8 +153,20 @@ struct Surroundings: Equatable, Sendable {
     /// The camera or a microphone is in use.
     var isCapturing: Bool?
     var isFocused: Bool?
+    /// The bundle ids of the open apps.
+    var apps: Set<String>?
+    var appInFront: String?
+    var programs: [String: Bool] = [:]
+    /// When something in each last changed.
+    var folders: [String: Date] = [:]
+    var signals: Signals?
+    var scripts: [String: Bool] = [:]
 }
 
-enum Sensor: CaseIterable, Sendable {
-    case calendar, displays, idle, cpu, capture, focus
+enum Sensor: Hashable, Sendable {
+    case calendar, displays, idle, cpu, capture, focus, apps, signals
+    case program(String), folder(String), script(String, seconds: Int)
+
+    /// The ones that are about the Mac as a whole.
+    static let general: Set<Sensor> = [.calendar, .displays, .idle, .cpu, .capture, .focus, .apps, .signals]
 }

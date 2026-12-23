@@ -77,6 +77,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the window only hides it; the island keeps running in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// `agentisland://` links.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        urls.compactMap(AwakeLink.init).forEach(AppEnvironment.shared.model.follow)
+    }
+
     func applicationWillTerminate(_ notification: Notification) { AppEnvironment.shared.model.awake.stop() }
 
     /// A launch you asked for opens the window. A launch at login keeps to the menu bar.

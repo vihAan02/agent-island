@@ -64,11 +64,14 @@ final class HookSocketServer: @unchecked Sendable {
 
     private let path: String
     private let onEvent: @Sendable (HookEvent, HookReplyChannel?) -> Void
+    private let onLink: @Sendable (AwakeLink) -> Void
     private let queue = DispatchQueue(label: "island.hook", attributes: .concurrent)
     private var source: DispatchSourceRead?
 
-    init(path: String = IslandPaths.socketPath, onEvent: @escaping @Sendable (HookEvent, HookReplyChannel?) -> Void) {
+    init(path: String = IslandPaths.socketPath, onLink: @escaping @Sendable (AwakeLink) -> Void = { _ in },
+         onEvent: @escaping @Sendable (HookEvent, HookReplyChannel?) -> Void) {
         self.path = path
+        self.onLink = onLink
         self.onEvent = onEvent
     }
 
@@ -130,6 +133,7 @@ final class HookSocketServer: @unchecked Sendable {
         }
         guard let event = HookEvent.decode(envelope: data) else {
             close(fd)
+            if let link = AwakeLink(envelope: data) { onLink(link) }
             return
         }
         let channel = HookReplyChannel(fd: fd)

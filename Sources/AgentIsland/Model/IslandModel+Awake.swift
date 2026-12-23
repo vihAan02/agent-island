@@ -46,6 +46,14 @@ extension IslandModel {
         rebuild()
     }
 
+    /// Does what an `agentisland://` link says.
+    func follow(_ link: AwakeLink) {
+        switch link {
+        case .signal(let name, let isOn): awake.triggers.setSignal(name, isOn)
+        }
+        rebuild()
+    }
+
     /// A Focus with the app's filter went on or off.
     func setFocused(_ isOn: Bool) {
         awake.triggers.setFocused(isOn)

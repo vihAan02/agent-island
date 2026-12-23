@@ -28,6 +28,12 @@ struct TriggerRuleTests {
         Condition(kind: kind, isNot: isNot).holds(in: surroundings(date(21, 12), change))
     }
 
+    private static func signal(_ name: String, _ at: Date) -> Signals {
+        var signals = Signals()
+        signals.set(name, true, at: at)
+        return signals
+    }
+
     @Test("A schedule, within a day and past midnight")
     func schedule() {
         func isOn(_ days: Set<Int>, _ from: Int, _ to: Int, _ date: Date) -> Bool {
@@ -67,6 +73,13 @@ struct TriggerRuleTests {
             (.sound, { $0.isPlayingSound = true }, { $0.isPlayingSound = false }),
             (.capture, { $0.isCapturing = true }, { $0.isCapturing = false }),
             (.focus, { $0.isFocused = true }, { $0.isFocused = false }),
+            (.app(id: "a", name: "A"), { $0.apps = ["a", "b"] }, { $0.apps = ["b"] }),
+            (.appInFront(id: "a", name: "A"), { ($0.apps, $0.appInFront) = (["a", "b"], "a") }, { ($0.apps, $0.appInFront) = (["a", "b"], "b") }),
+            (.program(name: "ffmpeg"), { $0.programs["ffmpeg"] = true }, { $0.programs["ffmpeg"] = false }),
+            (.folder(path: "/a", minutes: 5), { $0.folders["/a"] = $0.date - 299 }, { $0.folders["/a"] = $0.date - 300 }),
+            (.signal(name: "Build", minutes: 5), { $0.signals = Self.signal("build", $0.date - 299) }, { $0.signals = Self.signal("build", $0.date - 300) }),
+            (.signal(name: "build", minutes: 0), { $0.signals = Self.signal("Build", $0.date - 1e6) }, { $0.signals = Signals() }),
+            (.script(path: "/s", seconds: 30), { $0.scripts["/s"] = true }, { $0.scripts["/s"] = false }),
         ]
         for (kind, yes, no) in cases {
             #expect(Self.holds(kind, yes) == true && Self.holds(kind, no) == false, "\(kind)")
@@ -77,7 +90,9 @@ struct TriggerRuleTests {
     @Test("What cannot be told keeps nothing awake, not even turned around")
     func unknown() {
         for kind in [Condition.Kind.meeting, .battery(.atMost, percent: 100), .displays(.atMost, 8), .mirroring, .idle(.atMost, minutes: 240),
-                     .cpu(.atMost, percent: 100), .sound, .capture, .focus] {
+                     .cpu(.atMost, percent: 100), .sound, .capture, .focus,
+                     .app(id: "a", name: "A"), .appInFront(id: "a", name: "A"), .program(name: "p"), .folder(path: "/a", minutes: 5),
+                     .signal(name: "build", minutes: 5), .script(path: "/s", seconds: 30)] {
             #expect(Self.holds(kind) == nil && Self.holds(kind, isNot: true) == nil, "\(kind)")
         }
     }
