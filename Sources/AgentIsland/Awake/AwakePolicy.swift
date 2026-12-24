@@ -71,6 +71,11 @@ struct AwakePolicy: Equatable, Sendable {
     static let headStart: TimeInterval = 600
     /// How long background agents may go without a sound.
     static let taskPatience: TimeInterval = 3600
+    /// The same, when the turn did not say that it left any, but tools still run.
+    static let strayPatience: TimeInterval = 600
+    /// How long one at work may say nothing, if nothing else would tell that its program
+    /// died. A build can take hours without a word.
+    static let silencePatience: TimeInterval = 3 * 3600
     /// How long shell commands count, so a forgotten dev server cannot hold on all night.
     static let shellPatience: TimeInterval = 1800
     /// How far ahead a wake-up Claude has set is worth staying up for.
@@ -98,7 +103,7 @@ struct AwakePolicy: Equatable, Sendable {
                 }
                 switch progress.stage {
                 case .working:
-                    end = .distantFuture
+                    end = progress.lastHeard.map { $0 + Self.silencePatience } ?? .distantFuture
                 case .over:
                     end = finish(of: session, progress, now: now, calendar: calendar)
                 case .needsUser:
@@ -134,6 +139,8 @@ struct AwakePolicy: Equatable, Sendable {
         let left = progress.leftovers
         var end = progress.since + Self.settle
         if session.startedAt >= progress.since { end = session.startedAt + Self.headStart }
+        // The turn's own last tool can report in a moment after the turn itself.
+        if progress.lastWork > progress.since + 5 { end = max(end, progress.lastWork + Self.strayPatience) }
         if left.tasks > 0 { end = max(end, max(left.at, progress.lastWork) + Self.taskPatience) }
         if left.shells > 0 { end = max(end, left.at + Self.shellPatience) }
         for wakeup in left.wakeups {
