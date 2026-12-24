@@ -25,7 +25,8 @@ enum AwakeEnds {
     }
 
     /// Matches a process by the name of its program, as Activity Monitor shows it.
-    static func isRunning(process name: String) -> Bool {
+    static func isRunning(process typed: String) -> Bool {
+        let name = typed.trimmingCharacters(in: .whitespaces)
         var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
         let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))

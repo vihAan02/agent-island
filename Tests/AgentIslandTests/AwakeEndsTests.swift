@@ -23,6 +23,7 @@ struct AwakeEndsTests {
         process.arguments = ["30"]
         try process.run()
         #expect(AwakeEnds.isRunning(process: name) && AwakeEnds.isRunning(process: name.uppercased()))
+        #expect(AwakeEnds.isRunning(process: " \(name) "), "however it was typed")
         #expect(!AwakeEnds.isRunning(process: String(name.dropLast())), "the whole name, not part of it")
         process.terminate()
         process.waitUntilExit()
