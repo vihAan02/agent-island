@@ -76,7 +76,7 @@ It also does what a general keep-awake app does:
 
 **With the lid closed.** macOS lets only an administrator keep a closed Mac awake. For that, install the lid helper on the Awake page, or with `./scripts/power-helper.sh install`. It asks for your password. The helper can hold the Mac awake, wake it at a set time, and nothing else. If Agent Island quits or crashes, normal sleep comes back by itself. A closed Mac in a bag gets hot, so leave the heat limit on.
 
-While the helper holds the Mac awake, macOS also ignores **Sleep** in the Apple menu. Use **Put This Mac to Sleep** in Agent Island's menu instead. What you switched on carries on when you wake the Mac.
+While the helper holds the Mac awake, macOS also ignores **Sleep** in the Apple menu. Use **Put This Mac to Sleep** in Agent Island's menu instead. The sessions you switched on carry on when you wake the Mac. A timer ends, unless you turn off **Stop when I put this Mac to sleep** on the Awake page.
 
 > The lid helper has only been tested in a dry run so far. Keeping a closed Mac awake, and waking one for a usage limit, are still to be tried on a real Mac.
 
