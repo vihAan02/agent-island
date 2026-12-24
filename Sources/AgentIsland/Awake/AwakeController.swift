@@ -12,7 +12,11 @@ final class AwakeController {
     private(set) var verdict = AwakePolicy.Verdict()
     /// How holding the lid is going, once asked for.
     private(set) var lid = PowerHelperLink.State.off
+    /// The user has sent the Mac to sleep from here, and it has not been woken since.
+    private(set) var isSentToSleep = false
 
+    @ObservationIgnored private var sleepTimeout: Task<Void, Never>?
+    @ObservationIgnored private var onChange: @MainActor @Sendable () -> Void = {}
     @ObservationIgnored private var hold: PowerHold?
     @ObservationIgnored private var limits: PowerLimits?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -26,14 +30,42 @@ final class AwakeController {
         sessions = SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey))
         // Its chat gets time to be found again.
         for index in sessions.indices { sessions[index].goneSince = nil }
+        self.onChange = onChange
         limits = PowerLimits(onChange: onChange)
         hold = PowerHold { [weak self] state in
             Task { @MainActor in self?.lid = state }
         }
         // Timers stand still while the Mac sleeps.
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { onChange() }
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.isSentToSleep = false
+                onChange()
+            }
         })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sleepTimeout?.cancel() }
+        })
+    }
+
+    // MARK: - Sleeping
+
+    /// Puts the Mac to sleep, and leaves everything switched on for when it is woken.
+    ///
+    /// While the lid helper holds, this is the only way to: macOS's switch for never
+    /// sleeping turns down Sleep in the Apple menu too.
+    func sleepNow() {
+        guard let hold, !isSentToSleep else { return }
+        isSentToSleep = true
+        hold.set(nil)
+        hold.whenLetGo { PowerHold.sleepNow() }
+        // If something else keeps it up after all, this goes on as before.
+        sleepTimeout?.cancel()
+        sleepTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled, let self else { return }
+            isSentToSleep = false
+            onChange()
+        }
     }
 
     // MARK: - Switching
@@ -87,7 +119,7 @@ final class AwakeController {
             save()
         }
         if new != verdict { verdict = new }
-        hold?.set(new.isHolding ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
+        hold?.set(new.isHolding && !isSentToSleep ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
                                                  withLidClosed: settings.awakeWithLidClosed && PowerHelper.isInstalled,
                                                  withDisplayOn: settings.awakeWithDisplayOn) : nil)
         return new.nextLook

@@ -40,6 +40,8 @@ struct AwakeMenu: View {
         if awake.verdict.isHolding, settings.awakeWithLidClosed, helper.state == .notInstalled {
             Button("Keep the Lid Open, or Set Up the Lid Helper\u{2026}") { MainWindowController.shared.show(.awake) }
         }
+        // macOS turns down its own Sleep meanwhile.
+        if awake.lid == .holding { Button("Put This Mac to Sleep") { awake.sleepNow() } }
         Menu("Keep Awake") {
             Section("Until It Finishes") {
                 if model.awakeChoices.isEmpty { Text("No agents running") }
