@@ -86,6 +86,19 @@ struct PowerLinkTests {
         #expect(wakes.withLock { $0 } == [soon, nil, soon, nil])
     }
 
+    @Test("Has let go by the time the Mac is told to sleep")
+    func letsGoFirst() async throws {
+        let helper = try Helper()
+        let (link, states) = await link(to: helper)
+        link.setHolding(true)
+        #expect(await helper.waits(3) { helper.isHolding && states.last == .holding })
+        let held = Mutex<Bool?>(nil)
+        link.setHolding(false)
+        link.afterwards { [folder = helper.folder] in held.withLock { $0 = FileManager.default.fileExists(atPath: folder + "/sleep-disabled") } }
+        #expect(await helper.waits(3) { held.withLock { $0 } != nil })
+        #expect(held.withLock { $0 } == false)
+    }
+
     @Test("Says so when the helper is not there")
     func missing() async throws {
         let states = States()
