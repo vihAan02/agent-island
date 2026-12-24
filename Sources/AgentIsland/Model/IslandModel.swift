@@ -17,7 +17,8 @@ struct Bubble: Identifiable, Equatable {
 ///
 /// Nothing here runs on a clock. Events from the watchers and the hooks come in, one
 /// timer wakes it for the next thing that comes due, and `onChange` tells the panel
-/// to draw. The other halves are in `IslandModel+Pointer` and `IslandModel+Replies`.
+/// to draw. The rest is in `IslandModel+Pointer`, `IslandModel+Replies`, and
+/// `IslandModel+Usage`.
 @MainActor
 @Observable
 final class IslandModel {
@@ -38,6 +39,16 @@ final class IslandModel {
     /// for the next message.
     private(set) var detailsOpen = false
     @ObservationIgnored private(set) var detailsOpenness = SpringMotion(at: 0, now: .distantPast)
+    /// The side of the notch the card hangs on, from 0, the left, to 1, the right.
+    @ObservationIgnored private(set) var cardSide = SpringMotion(at: 0, now: .distantPast)
+    /// Clicking another circle turns the open card into that circle's: from 0, all the old
+    /// one, to 1, all the new one.
+    @ObservationIgnored private(set) var cardTurn = SpringMotion(at: 1, now: .distantPast)
+    /// How far the point it pours out of still is from its circle, for a card that was given
+    /// to another circle before it was all the way out.
+    @ObservationIgnored private(set) var cardStray = SpringMotion(at: 0, now: .distantPast)
+    /// The circle it is turning away from, and how much of its card there was to see.
+    @ObservationIgnored private(set) var turningFrom: (id: String, clarity: Double)?
 
     /// Lines changed in each session folder, for the card.
     private(set) var diffs: [String: DiffState] = [:]
@@ -58,6 +69,15 @@ final class IslandModel {
     var activity: [String: [ActivityItem]] = [:]
     var drafts: [String: String] = [:]
     var picks: [String: [String: Set<String>]] = [:]
+
+    // Used by IslandModel+Usage.
+    var limits: [AgentKind: UsageLimits] = [:]
+    /// How the meters look, for as long as this card is open.
+    @ObservationIgnored var meterStyle = MeterStyle.rings
+    /// The meter under the notch that is unfolded, and how far each of them is.
+    var openMeter: Meter?
+    @ObservationIgnored var meterOpenness = Meter.allCases.map { _ in SpringMotion(at: 0, now: .distantPast) }
+    @ObservationIgnored var limitsCheckedAt = Date.distantPast
 
     /// Where the notch is. The panel sets it, and sets it again when screens change.
     @ObservationIgnored var geometry = NotchGeometry.current() {
@@ -189,7 +209,14 @@ final class IslandModel {
 
         let live = bubbles.map(\.session).filter { !$0.isRetiring }
         if live != sessions { sessions = live }
-        if let expandedID { refreshDiff(for: expandedID, now: now) }
+        if let expandedID {
+            // The card goes to whichever side its circle is on.
+            let side = cardSide(of: expandedID)
+            if cardSide.to != side { cardSide.retarget(to: side, at: now, tuning: .cardOpen) }
+            refreshDiff(for: expandedID, now: now)
+            // Only when it is really watching, and not in a test or a demo.
+            if claudeWatcher != nil, let session = reducer.session(id: expandedID) { refreshLimits(for: session, now: now) }
+        }
         scheduleRebuild(now: now, awakeLook: awake.update(from: reducer, settings: settings, now: now))
         onChange()
     }
@@ -208,6 +235,9 @@ final class IslandModel {
         if let session = expandedID.flatMap(reducer.session), session.status == .working || session.status == .plan,
            let readAt = diffsReadAt[session.cwd] {
             due.append(readAt.addingTimeInterval(Self.diffInterval))
+        }
+        if claudeWatcher != nil, expandedID.flatMap(reducer.session)?.kind == .claude {
+            due.append(limitsCheckedAt.addingTimeInterval(Self.limitsInterval))
         }
         timer?.invalidate()
         timer = due.compactMap(\.self).min().map { date in
@@ -257,18 +287,36 @@ final class IslandModel {
 
     // MARK: - Card
 
-    /// Opens a circle's card, or closes the open one.
+    /// Opens a circle's card, or closes the open one. With a card already out, that card
+    /// turns into the new circle's.
     func expand(_ id: String?, now: Date = Date()) {
         guard id != expandedID else { return }
-        let wasOpen = expandedID != nil
+        let staysDropped = expandedID != nil && detailsOpen, isOut = cardID != nil
+        // Never under an open card, or one that a click in the settings has just closed: the
+        // notch would jump from one size to the other.
+        if expandedID == nil { meterStyle = settings.meterStyle }
         expandedID = id
         if let id {
-            // Switching straight to another circle pours its card out fresh.
-            if cardID != id { cardOpenness = SpringMotion(at: 0, now: now) }
+            if let cardID, cardID != id {
+                let turned = cardTurn.value(at: now)
+                // Going back to the one it was just leaving picks up from there.
+                let isBack = turningFrom?.id == id && !cardTurn.isSettled(at: now)
+                turningFrom = (cardID, isBack ? 1 : CardFrame.arrival(turned))
+                cardTurn = SpringMotion(from: isBack ? 1 - turned : 0, to: 1, velocity: isBack ? -cardTurn.velocity(at: now) : 0,
+                                        start: now, tuning: .cardOpen)
+                let places = [cardID, id].compactMap { id in bubbles.first { $0.id == id }?.motion.place(at: now).x }
+                let stray = cardStray.value(at: now) + (places.count == 2 ? places[0] - places[1] : 0)
+                cardStray = SpringMotion(from: stray, to: 0, velocity: cardStray.velocity(at: now), start: now, tuning: .cardOpen)
+            } else if !isOut {
+                cardOpenness = SpringMotion(at: 0, now: now)
+                cardSide = SpringMotion(at: cardSide(of: id), now: now)
+                cardStray = SpringMotion(at: 0, now: now)
+            }
             cardID = id
             cardOpenness.retarget(to: 1, at: now, tuning: .cardOpen)
-            // A question or a plan waiting on the user opens straight onto it.
-            setDetailsOpen(asks[id] != nil, animated: wasOpen, now: now)
+            // A question or a plan waiting on the user opens straight onto it, and a card
+            // that was dropped down stays that way.
+            setDetailsOpen(asks[id] != nil || staysDropped, animated: isOut, now: now)
             diffsReadAt = [:]
             rebuild(now: now)
         } else {
@@ -288,11 +336,20 @@ final class IslandModel {
         onChange()
     }
 
+    private func cardSide(of id: String) -> Double { bubbles.first { $0.id == id }?.side == .right ? 1 : 0 }
+
     /// Lets the card go once it has folded back into its circle.
     func putAwayClosedCard(at now: Date) {
         guard cardID != nil, expandedID == nil, cardOpenness.isSettled(at: now) else { return }
-        cardID = nil
+        (cardID, turningFrom, openMeter) = (nil, nil, nil)
+        cardTurn = SpringMotion(at: 1, now: now)
+        for index in meterOpenness.indices { meterOpenness[index] = SpringMotion(at: 0, now: now) }
         onChange()
+    }
+
+    /// Whether the card, or the notch above it, still has somewhere to go.
+    func isCardMoving(at now: Date) -> Bool {
+        cardID != nil && ([cardOpenness, detailsOpenness, cardSide, cardTurn, cardStray] + meterOpenness).contains { !$0.isSettled(at: now) }
     }
 
     /// The session a card is about, which can be one that is just leaving.

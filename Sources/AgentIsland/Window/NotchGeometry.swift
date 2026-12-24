@@ -10,6 +10,9 @@ struct NotchGeometry: Equatable {
     static let maximumPerSide = 4
     /// Between two circles, and between the first one and the notch.
     private static let gap: CGFloat = 8
+    /// Between the card and the notch, and between it and the edge of the window.
+    static let cardGap: CGFloat = 9
+    static let cardMargin: CGFloat = 12
 
     /// The window at its tallest, with a card dropped down, in screen coordinates.
     var panelFrame: CGRect
@@ -20,8 +23,10 @@ struct NotchGeometry: Equatable {
     /// - Parameters:
     ///   - notch: The notch from its left edge, measured on the screen.
     init(screen: CGRect, notch: CGRect, hasRealNotch: Bool) {
-        // The window hugs the island: the notch plus room for the circles on each side.
-        let extent = CGFloat(Self.maximumPerSide) * (Self.circleDiameter(notch.height) + Self.gap) + 28
+        // The window hugs the island: the notch plus room on each side for the circles, or
+        // for a card beside it.
+        let extent = max(CGFloat(Self.maximumPerSide) * (Self.circleDiameter(notch.height) + Self.gap) + 28,
+                         ExpandedCard.size(details: 0).width + Self.cardGap + Self.cardMargin)
         let width = min(screen.width, (notch.width + extent * 2).rounded(.up))
         // Windows only sit on whole points, and a notch can start between two.
         let x = min(max(0, notch.minX - extent), screen.width - width).rounded(.down)
@@ -55,8 +60,11 @@ struct NotchGeometry: Equatable {
     /// The outline of the notch, as macOS itself has it for a MacBook Pro: bottom corners
     /// that curve over 14.4 points, and a flare where the sides meet the top of the screen.
     /// It scales with the display.
-    var notchPath: Path {
-        let (left, right, bottom, unit) = (notchRect.minX, notchRect.maxX, notchRect.maxY, notchRect.height / 32)
+    var notchPath: Path { notchPath(hanging: 0) }
+
+    /// The same notch, reaching further down the screen.
+    func notchPath(hanging extra: CGFloat) -> Path {
+        let (left, right, bottom, unit) = (notchRect.minX, notchRect.maxX, notchRect.maxY + extra, notchRect.height / 32)
         return Path { path in
             // Down one side and up the other: `x` measures inwards from each wall.
             func point(_ side: CGFloat, _ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: side + (side == left ? x : -x) * unit, y: y) }

@@ -33,11 +33,11 @@ struct LiquidShape: Equatable {
 
     init() {}
 
-    init(geometry: NotchGeometry, circles layouts: [CircleLayout], card: CardFrame?) {
+    init(geometry: NotchGeometry, circles layouts: [CircleLayout], card: CardFrame?, meters: MetersFrame? = nil) {
         let layouts = layouts.filter { $0.progress > 0.01 }
         // Only as tall as it needs to be.
-        size = CGSize(width: geometry.panelFrame.width, height: max(geometry.notchRect.height + 16, (card?.visible.maxY ?? 0) + 8).rounded())
-        notch = geometry.notchPath
+        size = CGSize(width: geometry.panelFrame.width, height: max(geometry.notchRect.height + 16, (card?.visible.maxY ?? 0) + 8, (meters?.visible.maxY ?? 0) + 8).rounded())
+        notch = geometry.notchPath(hanging: ((meters?.visible.height ?? 0) * 4).rounded() / 4)
         circles = layouts.map { Self.round($0.rect) }
         self.card = card.map { Body(rect: Self.round($0.visible), cornerRadius: $0.cornerRadius) }
 
@@ -47,20 +47,23 @@ struct LiquidShape: Equatable {
         wall.addRect(CGRect(x: top.minX, y: -30, width: top.width, height: 30))
 
         for (index, circle) in layouts.enumerated() {
-            join(circles[index], wall, geometry.notchRect, circle.fluidity)
-            for (neighbour, rect) in zip(layouts, circles).dropFirst(index + 1) {
-                join(circles[index], Path(ellipseIn: rect), rect, circle.fluidity(with: neighbour))
+            let rect = circles[index], disc = Path(ellipseIn: rect)
+            join(disc, rect, wall, geometry.notchRect, circle.fluidity)
+            for (neighbour, other) in zip(layouts, circles).dropFirst(index + 1) {
+                join(disc, rect, Path(ellipseIn: other), other, circle.fluidity(with: neighbour))
             }
-            if let card, card.id == circle.id, let body = self.card { join(circles[index], body.path, body.rect, card.fluidity) }
+            if let card, card.id == circle.id, let body = self.card { join(disc, rect, body.path, body.rect, card.fluidity) }
         }
+        if let card, let meters, let body = self.card { join(body.path, body.rect, wall, meters.visible, card.crossing) }
     }
 
-    /// Adds a neck between a circle and another body, if they flow and are near enough.
-    private mutating func join(_ circle: CGRect, _ body: Path, _ bodyRect: CGRect, _ fluidity: Double) {
-        guard fluidity > 0.02, circle.insetBy(dx: -2 * Self.blur, dy: -2 * Self.blur).intersects(bodyRect) else { return }
-        var bodies = body
-        bodies.addEllipse(in: circle)
-        necks.append(Neck(bodies: bodies, bounds: circle.insetBy(dx: -3 * Self.blur, dy: -3 * Self.blur), fluidity: fluidity))
+    /// Adds a neck between two bodies, if they flow and are near enough. It is only drawn
+    /// around the first.
+    private mutating func join(_ body: Path, _ rect: CGRect, _ other: Path, _ otherRect: CGRect, _ fluidity: Double) {
+        guard fluidity > 0.02, rect.insetBy(dx: -2 * Self.blur, dy: -2 * Self.blur).intersects(otherRect) else { return }
+        var bodies = other
+        bodies.addPath(body)
+        necks.append(Neck(bodies: bodies, bounds: rect.insetBy(dx: -3 * Self.blur, dy: -3 * Self.blur), fluidity: fluidity))
     }
 
     private static func round(_ rect: CGRect) -> CGRect {
@@ -69,7 +72,7 @@ struct LiquidShape: Equatable {
     }
 }
 
-/// The black liquid: the notch, a disc per circle, and the card.
+/// The black liquid: the notch and what hangs from it, a disc per circle, and the card.
 ///
 /// A neck is two bodies blurred together and cut off again at half strength or more.
 /// Blurring one shape on its own never takes its half-strength edge outside the shape,

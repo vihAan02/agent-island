@@ -32,7 +32,17 @@ Hovering over a circle makes it swell slightly; nothing else happens until you c
   - For Codex: Read only, Auto, Full access, or Plan.
 - The diff counts uncommitted changes against the last commit, including new files. Git runs with the repository's hooks, fsmonitor, and diff drivers disabled, and never takes the index lock.
 - **Click the card**, or **Open ↗**, to open that chat: the exact chat in the Claude app, or the thread in Codex.
+- **Click another circle** and the open card turns into that agent's. On the same side of the notch it stays where it is; from one side to the other it slides across. A card that is dropped down stays down.
 - **Click the circle again**, or anywhere else, to close the card without leaving what you are doing.
+
+**The meters.** While a card is open, the notch reaches down beside it with three small rings: **5** for how much of the plan's 5 hours is used, **W** for the week, and **C** for how much of that agent's context. They follow the agent whose card is open, and the context moves with every answer it gives. A ring turns amber at 75% and red at 90%.
+- **Click a ring** and it unrolls into a bar with the exact figure and more underneath, while the other two move aside. Click the bar to roll it up again, or another ring to open that one instead.
+  - The two limits say when they reset, whether they last until then at this pace, and when they were last checked.
+  - The context says how many tokens are taken and left, where Claude compacts, and the model.
+- **Prefer bars?** Choose **Bars** under Usage Meters on the window's Island page. The notch then reaches down a little further with three bars, each with its name and percentage always in view, and clicking one unfolds the same details under it. The next card you open has them.
+- Context is counted the way Claude's own `/context` does: against the window it compacts in, which is 400k on most big models unless you set another with `/autocompact`.
+- **Where the figures come from.** Codex writes its limits and context to its rollout files after every answer. For Claude, the context comes from the transcript, and the limits from what Claude Code last saved in `~/.claude.json`. When those are over two minutes old and a Claude card is open, Agent Island runs `claude -p /usage`, which makes Claude Code fetch them again. That uses none of your plan, and Agent Island never touches your login.
+- A dash means the figure is not known: nothing has been reported yet, or the limit has reset since.
 
 **The drop-down.** The chevron at the bottom right of the card drops it down to show more. A card whose agent is waiting on you opens this way on its own, and its chevron carries an amber dot.
 - **Answer Claude's questions.** When Claude asks with AskUserQuestion, the card shows the questions and their options. A single question is answered as soon as you click an option. With several questions, or several answers allowed, pick them and press **Send answers**. You can also type your own answer in the field.
@@ -165,6 +175,7 @@ The window has seven pages:
   - **Circles** has two modes:
     - **Stay out while working** is the default.
     - **Pop, then tuck back:** a circle hides in the notch a few seconds after its news (adjustable). Questions, plans, and errors stay out until they're handled. Point at the notch to bring every circle back out.
+  - **Usage Meters** show as **Rings** (the default) or **Bars** while a card is open.
   - **Codex Pet** picks the pet from a grid of previews.
 - **Hooks** shows whether each agent's hooks are installed and whether they point at this copy of the app. It has buttons to add, repair, or remove them, and shows any error.
 - **General** has the menu bar icon, notifications, sounds, and the keys that work in every app.
@@ -196,6 +207,7 @@ The helper sends each hook's input to the app over a Unix socket at `~/Library/A
 - **Claude Code**, both the Code tab in Claude.app and the terminal CLI:
   - Sessions come from the registry in `~/.claude/sessions/`, which gives each chat's title, folder, and busy/idle status.
   - The effort level and ultracode come from each session's launch arguments, and from its transcript as they change turn by turn.
+  - How much each model holds comes from Claude Code's list of models in `~/.claude/cache/model-catalog/`, and from hooks, which say it outright.
   - Headless runs that never register show up once their hooks fire.
 - **Codex**, both ChatGPT.app's Codex and the CLI: threads come from the rollout files in `~/.codex/sessions/`, and titles come from Codex's own thread database, opened read-only.
 - **Not detected:** plain claude.ai or ChatGPT conversations. Nothing on disk reveals them.
@@ -230,8 +242,8 @@ The app's binary takes these flags. All but the last pair are in debug builds on
 | Flag | What it does |
 |---|---|
 | `--demo` | Fake sessions that cycle through every status and effort level |
-| `--render <dir>` | Photographs the island in every state, and each page of the window, into PNG files, then exits |
-| `--probe [seconds]` | Prints the notch geometry and what the watchers find, whenever that changes, then exits (default 6 seconds) |
+| `--render <dir>` | Photographs the island in every state, and each page of the window, into PNG files, then exits. `--only usage,card` does just those sheets |
+| `--probe [seconds]` | Prints the notch geometry and what the watchers find, whenever that changes, then exits (default 6 seconds). Opens the first Claude card, so it looks up the plan's limits too |
 | `--install-hooks` / `--uninstall-hooks` | Adds or removes the Claude hooks, then exits |
 
 With `--probe`, three more try out keeping the Mac awake: `--keep-awake` (until the first session it finds has finished), `--until <seconds, app:id, program:name, or file:path>`, and `--script <file>` (AppleScript commands, one on each line). `--sensors [seconds]` prints what the triggers can see.
@@ -256,10 +268,11 @@ hooks → agent-island-hook → socket ─┐
 
 ## Known limits
 
-- The circles sit in the menu bar strip and cover some menu items: up to 4 circles per side, next to the notch. On the left that means the frontmost app's own menus. Drag circles to the right, or set new ones to appear there, if they get in the way. Only the circles take clicks, so menu items between them still work.
+- The circles sit in the menu bar strip and cover some menu items: up to 4 circles per side, next to the notch. On the left that means the frontmost app's own menus. Drag circles to the right, or set new ones to appear there, if they get in the way. Only the circles, and an open card and its meters, take clicks, so menu items between them still work.
 - A circle's side lasts as long as its session. A new session starts on the preferred side again.
 - Only one display is supported: the notch screen, or the main screen when there is no notch. Screen changes are handled but haven't been tested much.
 - CPU is about 0.1% or less when nothing is happening and roughly 1 to 3% while two agents work, in a release build on an M3 Pro.
+- The Claude limits need a Claude Code recent enough to answer `/usage` with `-p`, signed in to a plan. Without that, they stay at whatever Claude Code last saved, or show a dash.
 - Codex approval requests may not appear in rollout files. If a Codex circle never turns amber, add the Codex hooks.
 - Clicking a terminal session brings its terminal app forward but can't pick the exact tab.
 - Without an Apple Development certificate, the app is signed ad hoc, and macOS treats each rebuild as a new app: after `./scripts/bundle.sh`, turn Agent Island off and on again under Accessibility for pasting to keep working. With one in your keychain, `bundle.sh` uses it, and permissions last.

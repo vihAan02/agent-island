@@ -17,7 +17,7 @@ final class IslandSettings {
 
     /// Called after any change, so the island can follow without a relaunch.
     @ObservationIgnored var onChange: () -> Void = {}
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
     var watchClaude: Bool { didSet { save(watchClaude, "watchClaude") } }
     var watchCodex: Bool { didSet { save(watchCodex, "watchCodex") } }
@@ -30,6 +30,8 @@ final class IslandSettings {
     /// A message typed on a card is pasted into its chat in the Claude app, then sent
     /// with Return. Off, it is only pasted, to send from there.
     var pasteSends: Bool { didSet { save(pasteSends, "pasteSends") } }
+    /// How the meters under the notch look. A card that is already open keeps what it has.
+    var meterStyle: MeterStyle { didSet { save(meterStyle.rawValue, "meterStyle") } }
 
     // Keeping the Mac awake.
     var awakeWhenNeeded: AwakePolicy.WhenNeeded { didSet { save(awakeWhenNeeded.rawValue, "awakeWhenNeeded") } }
@@ -76,7 +78,8 @@ final class IslandSettings {
     /// Let the Mac sleep until a usage limit resets.
     var awakeSleepsAtLimit: Bool { didSet { save(awakeSleepsAtLimit, "awakeSleepsAtLimit") } }
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         watchClaude = defaults.object(forKey: "watchClaude") as? Bool ?? true
         watchCodex = defaults.object(forKey: "watchCodex") as? Bool ?? true
         visibility = defaults.string(forKey: "visibility").flatMap(Visibility.init) ?? .stayWhileWorking
@@ -84,6 +87,7 @@ final class IslandSettings {
         codexPetID = defaults.string(forKey: "codexPetID") ?? PetCatalog.preferredPetID()
         newCircleSide = defaults.string(forKey: "newCircleSide").flatMap(IslandSide.init) ?? .left
         pasteSends = defaults.object(forKey: "pasteSends") as? Bool ?? true
+        meterStyle = defaults.string(forKey: "meterStyle").flatMap(MeterStyle.init) ?? .rings
         awakeWhenNeeded = defaults.string(forKey: "awakeWhenNeeded").flatMap(AwakePolicy.WhenNeeded.init) ?? .wait
         awakeWait = defaults.object(forKey: "awakeWait") as? Double ?? 1800
         awakeWithLidClosed = defaults.object(forKey: "awakeWithLidClosed") as? Bool ?? true

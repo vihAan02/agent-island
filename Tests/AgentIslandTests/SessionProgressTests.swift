@@ -27,6 +27,17 @@ struct SessionProgressTests {
 
     // MARK: - Stages
 
+    @Test("Reading an old plan-mode line again does not end a session that is working")
+    func replayedPlanMode() {
+        func line(_ minute: Double, _ signal: TranscriptSignal) -> AgentEvent { .claudeTranscript(sessionID: "s", signal: signal, at: at(minute)) }
+        var reducer = after((100, hook(.userPromptSubmit)))
+        // What came before this turn: a spell in plan mode, and an error in it.
+        for event in [line(20, .permissionMode("plan")), line(50, .apiError("Overloaded")), line(100, .permissionMode("default"))] { reducer.apply(event, now: at(101)) }
+        #expect(reducer.progress(of: id)?.stage == .working && reducer.progress(of: id)?.since == at(100))
+        let session = AwakeSession(end: .agent(id: id), startedAt: at(100))
+        #expect(AwakePolicy().verdict(on: [session], power: PowerReading(), wasPaused: nil, wakeSet: nil, now: at(130), progress: reducer.progress).isHolding)
+    }
+
     @Test("Working, needing the user, and over")
     func stages() {
         #expect(after((0, hook(.userPromptSubmit))).progress(of: id)?.stage == .working)
