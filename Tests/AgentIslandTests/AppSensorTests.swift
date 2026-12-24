@@ -48,10 +48,11 @@ struct AppSensorTests {
         #expect(signals.isOn("build", within: 60, at: now + 100), "said again")
         signals.set("BUILD", false, at: now + 101)
         #expect(!signals.isOn("build", within: 0, at: now + 101))
-        for number in 0..<500 { signals.set("s\(number)", true, at: now) }
-        #expect(signals.on.count == 100)
-        signals.set("s1", true, at: now + 5)
-        #expect(signals.isOn("s1", within: 5, at: now + 6), "one it knows can still be renewed")
+        for number in 0..<500 { signals.set("s\(number)", true, at: now + Double(number)) }
+        #expect(signals.on.count == 100 && signals.isOn("s499", within: 0, at: now + 500) && !signals.isOn("s399", within: 0, at: now + 500))
+        signals.set("s400", true, at: now + 500)
+        signals.set("new", true, at: now + 501)
+        #expect(signals.on.count == 100 && signals.isOn("s400", within: 0, at: now + 501) && !signals.isOn("s401", within: 0, at: now + 501), "the oldest makes room")
     }
 
     @Test("Goes by the first line a script prints, and by nothing from one that fails or hangs")

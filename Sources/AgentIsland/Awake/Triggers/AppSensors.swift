@@ -165,15 +165,15 @@ final class ScriptRunner {
 
 /// Named flags that scripts and other tools switch on and off.
 struct Signals: Equatable, Sendable {
-    /// Plenty for anyone, and a cap on a script gone wrong.
+    /// Plenty for anyone, and a cap on a script gone wrong. Beyond it, the oldest goes.
     private static let most = 100
     /// The ones that are on, and since when. Saying so again counts as new.
     private(set) var on: [String: Date] = [:]
 
     mutating func set(_ name: String, _ isOn: Bool, at now: Date) {
         guard isOn else { return on[Self.key(name)] = nil }
-        guard on.count < Self.most || on[Self.key(name)] != nil else { return }
         on[Self.key(name)] = now
+        if on.count > Self.most, let oldest = on.min(by: { $0.value < $1.value })?.key { on[oldest] = nil }
     }
 
     /// Whether it is on, and was last said to be within `limit`. Zero is no limit.
