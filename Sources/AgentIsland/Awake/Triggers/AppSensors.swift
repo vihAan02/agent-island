@@ -3,10 +3,17 @@ import CoreServices
 import Foundation
 
 /// When something last changed in some folders, or in any folder inside them.
+///
+/// macOS reports a file when it is made and when it is closed, and says nothing while a
+/// program keeps it open and writes. So the files that changed last are also looked at.
 @MainActor
 final class FolderWatch {
     private var streams: [String: FSEventStreamRef] = [:]
     private var changed: [String: Date] = [:]
+    /// The files that changed last in each folder, the latest at the end.
+    private var files: [String: [String]] = [:]
+    /// How many of those to look at, and how many files to go through for them at the start.
+    private nonisolated static let mostFiles = 50, mostSearched = 5000
 
     isolated deinit { streams.keys.forEach(stop) }
 
@@ -16,24 +23,56 @@ final class FolderWatch {
         for path in paths where streams[path] == nil { start(path) }
     }
 
-    func lastChange(in path: String) -> Date? { changed[path] }
+    func lastChange(in path: String) -> Date? {
+        // One dated in the future would never grow old.
+        let now = Date()
+        return (files[path] ?? []).compactMap(IslandPaths.modified).filter { $0 <= now }.reduce(changed[path]) { max($0 ?? $1, $1) }
+    }
+
+    private func note(_ new: [String], in path: String) {
+        let old = files[path] ?? []
+        files[path] = Array((old.filter { !new.contains($0) } + new).suffix(Self.mostFiles))
+    }
+
+    /// The files that changed last, among the first few thousand. One of them can have been
+    /// open since before anything was watching.
+    private nonisolated static func latest(in path: String) -> [String] {
+        let key = URLResourceKey.contentModificationDateKey
+        let all = FileManager.default.enumerator(at: URL(fileURLWithPath: path), includingPropertiesForKeys: [key])
+        var found: [(path: String, date: Date)] = []
+        while found.count < mostSearched, let file = all?.nextObject() as? URL {
+            found.append((file.path, (try? file.resourceValues(forKeys: [key]))?.contentModificationDate ?? .distantPast))
+        }
+        return found.sorted { $0.date < $1.date }.suffix(mostFiles).map(\.path)
+    }
 
     private func start(_ path: String) {
         // Until the first event, the folder's own date has to do.
         changed[path] = IslandPaths.modified(path)
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        let callback: FSEventStreamCallback = { stream, info, _, _, _, _ in
+        let callback: FSEventStreamCallback = { stream, info, _, paths, _, _ in
             guard let info else { return }
             let watch = Unmanaged<FolderWatch>.fromOpaque(info).takeUnretainedValue()
+            let files = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
             MainActor.assumeIsolated {
                 guard let path = watch.streams.first(where: { $0.value == stream })?.key else { return }
                 watch.changed[path] = Date()
+                watch.note(files, in: path)
             }
         }
-        guard let stream = FSEventStreamCreate(nil, callback, &context, [path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 2, 0) else { return }
+        let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes)
+        guard let stream = FSEventStreamCreate(nil, callback, &context, [path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 2, flags) else { return }
         FSEventStreamSetDispatchQueue(stream, .main)
         FSEventStreamStart(stream)
         streams[path] = stream
+        Task { [weak self] in
+            let latest = await Task.detached { Self.latest(in: path) }.value
+            guard let self, streams[path] == stream else { return }
+            // Whatever has changed since is later still.
+            let since = files[path] ?? []
+            files[path] = latest.filter { !since.contains($0) }
+            note(since, in: path)
+        }
     }
 
     private func stop(_ path: String) {
@@ -41,7 +80,7 @@ final class FolderWatch {
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
         FSEventStreamRelease(stream)
-        changed[path] = nil
+        (changed[path], files[path]) = (nil, nil)
     }
 }
 
@@ -98,7 +137,14 @@ final class ScriptRunner {
                 return done.resume(returning: nil)
             }
             let pid = process.processIdentifier
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if process.isRunning { kill(pid, SIGKILL) } }
+            // The whole group, which is the script and everything it runs. A script that hangs
+            // is most often waiting for something like `ssh`, and killing only the script would
+            // leave one more of those behind each time.
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                guard process.isRunning else { return }
+                // Foundation gives it a group of its own. In any other, this app could be too.
+                if getpgid(pid) == pid { killpg(pid, SIGKILL) } else { kill(pid, SIGKILL) }
+            }
         }
         try? handle.close()
         guard status == 0, let reader = try? FileHandle(forReadingFrom: output), let start = try? reader.read(upToCount: 256) else { return nil }
@@ -135,15 +181,15 @@ final class ScriptRunner {
 
 /// Named flags that scripts and other tools switch on and off.
 struct Signals: Equatable, Sendable {
-    /// Plenty for anyone, and a cap on a script gone wrong.
+    /// Plenty for anyone, and a cap on a script gone wrong. Beyond it, the oldest goes.
     private static let most = 100
     /// The ones that are on, and since when. Saying so again counts as new.
     private(set) var on: [String: Date] = [:]
 
     mutating func set(_ name: String, _ isOn: Bool, at now: Date) {
         guard isOn else { return on[Self.key(name)] = nil }
-        guard on.count < Self.most || on[Self.key(name)] != nil else { return }
         on[Self.key(name)] = now
+        if on.count > Self.most, let oldest = on.min(by: { $0.value < $1.value })?.key { on[oldest] = nil }
     }
 
     /// Whether it is on, and was last said to be within `limit`. Zero is no limit.
