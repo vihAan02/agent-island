@@ -119,7 +119,7 @@ struct AwakePane: View {
         } header: {
             Text("Lid")
         } footer: {
-            Text("macOS lets only an administrator keep a Mac with a closed lid awake, so that takes a small helper, and your password to install it. Without it, closing the lid still puts the Mac to sleep. A closed Mac gets warm: do not leave one working in a bag.")
+            Text("macOS lets only an administrator keep a Mac with a closed lid awake, so that takes a small helper, and your password to install it. Without it, closing the lid still puts the Mac to sleep. A closed Mac gets warm: do not leave one working in a bag.\n\nWhile the helper keeps the Mac awake, macOS also turns down Sleep in the Apple menu. Put This Mac to Sleep, in Agent Island's own menu, does it instead.")
         }
     }
 
