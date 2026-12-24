@@ -13,6 +13,8 @@ final class AwakeController {
     /// How holding the lid is going, once asked for.
     private(set) var lid = PowerHelperLink.State.off
     @ObservationIgnored let autoContinue = AutoContinue()
+    /// The user has sent the Mac to sleep from here, and it has not been woken since.
+    private(set) var isSentToSleep = false
     let triggers = Triggers()
     let history = AwakeHistory()
 
@@ -20,6 +22,8 @@ final class AwakeController {
     private(set) var timeLeft: String?
 
     @ObservationIgnored private var wakeSet: Date?
+    @ObservationIgnored private var sleepTimeout: Task<Void, Never>?
+    @ObservationIgnored private var onChange: @MainActor @Sendable () -> Void = {}
     @ObservationIgnored private var hold: PowerHold?
     @ObservationIgnored private var limits: PowerLimits?
     @ObservationIgnored private var lidWatch: LidWatch?
@@ -31,15 +35,14 @@ final class AwakeController {
     /// Brings back the sessions switched on when the app last ran. `onChange` is called when
     /// the battery, the heat, the lid, or a wake from sleep calls for another look.
     func start(settings: IslandSettings, onChange: @escaping @MainActor @Sendable () -> Void) {
-        if let data = UserDefaults.standard.data(forKey: Self.storageKey) {
-            sessions = (try? JSONDecoder().decode([AwakeSession].self, from: data)) ?? []
-            // Its chat gets time to be found again.
-            for index in sessions.indices { sessions[index].goneSince = nil }
-            sessions.removeAll { if case .date(let date) = $0.end { date <= Date() } else { false } }
-        }
+        sessions = SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey))
+        // Its chat gets time to be found again.
+        for index in sessions.indices { sessions[index].goneSince = nil }
+        sessions.removeAll { if case .date(let date) = $0.end { date <= Date() } else { false } }
         history.open(IslandPaths.awakeHistory)
         // One still going from last time stays.
         if !isOn("timer"), let end = settings.awakeAtLaunch.end(from: Date()) { turnOn(end) }
+        self.onChange = onChange
         limits = PowerLimits(onChange: onChange)
         triggers.onChange = onChange
         lidWatch = LidWatch(onChange: onChange)
@@ -58,16 +61,43 @@ final class AwakeController {
             onChange()
         }
         let workspace = NSWorkspace.shared.notificationCenter
-        observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { endTimer(settings.awakeEndsOnSleep) }
+        observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.sleepTimeout?.cancel()
+                endTimer(settings.awakeEndsOnSleep)
+            }
         })
         observers.append(workspace.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { endTimer(settings.awakeEndsOnUserSwitch) }
         })
         // Timers stand still while the Mac sleeps.
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { onChange() }
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.isSentToSleep = false
+                onChange()
+            }
         })
+    }
+
+    // MARK: - Sleeping
+
+    /// Puts the Mac to sleep, and leaves everything switched on for when it is woken.
+    ///
+    /// While the lid helper holds, this is the only way to: macOS's switch for never
+    /// sleeping turns down Sleep in the Apple menu too.
+    func sleepNow() {
+        guard let hold, !isSentToSleep else { return }
+        isSentToSleep = true
+        hold.set(nil)
+        hold.whenLetGo { PowerHold.sleepNow() }
+        // If something else keeps it up after all, this goes on as before.
+        sleepTimeout?.cancel()
+        sleepTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled, let self else { return }
+            isSentToSleep = false
+            onChange()
+        }
     }
 
     /// The app is about to quit, and could not take over from a scheduled wake.
@@ -180,7 +210,7 @@ final class AwakeController {
             current[index].note(reducer.progress(of: id), now: now) { autoContinue.isOn(forChat: $0.chat, limit: $1) }
         }
         let new = settings.awakePolicy.verdict(on: current, power: power,
-                                               wasPaused: verdict.pause, wakeSet: wakeSet, now: now, progress: reducer.progress)
+                                               wasPaused: verdict.pause, wakeSet: PowerHelper.isInstalled ? wakeSet : nil, now: now, progress: reducer.progress)
         let last = current
         current.removeAll { new.finished.contains($0.id) }
         if current != sessions {
@@ -203,18 +233,20 @@ final class AwakeController {
             history.end(why, now: now)
             onTurn?(AwakeTurn(isAwake: false, why: why, wantsNotice: wantsNotice))
         }
-        let isDark = settings.awakeDarkensLid && lidWatch?.isDark == true, display = display(settings)
-        hold?.set(new.isHolding ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
+        let isHeld = new.isHolding && !isSentToSleep, display = display(settings)
+        let isDark = settings.awakeDarkensLid && lidWatch?.isDark == true
+        hold?.set(isHeld ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
                                                  withLidClosed: settings.awakeWithLidClosed && PowerHelper.isInstalled,
                                                  withDisplayOn: display.staysOn && !isDark) : nil)
         // A screen that may go off by itself needs no help with its screen saver.
         let saverAfter = display.staysOn && display.saverAfter > 0 ? display.saverAfter : nil
-        hold?.setScreen(new.isHolding ? ScreenCare.Want(saverAfter: saverAfter, exceptions: Set(settings.awakeSaverExceptions.keys), isDark: isDark) : nil)
-        hold?.setAway(new.isHolding ? AwayCare.Want(lockAfter: settings.awakeLockAfter > 0 ? settings.awakeLockAfter : nil,
+        hold?.setScreen(isHeld ? ScreenCare.Want(saverAfter: saverAfter, exceptions: Set(settings.awakeSaverExceptions.keys), isDark: isDark) : nil)
+        hold?.setAway(isHeld ? AwayCare.Want(lockAfter: settings.awakeLockAfter > 0 ? settings.awakeLockAfter : nil,
                                                     moveEvery: settings.awakeMoveEvery > 0 ? settings.awakeMoveEvery : nil,
                                                     exceptions: Set(settings.awakeSaverExceptions.keys), drives: Set(settings.awakeDrives.keys)) : nil)
         // After the hold, which has to take over from the wake before it is forgotten.
-        if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) }
+        // Once the helper is gone, so is the wake it had set.
+        if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) } else if wakeSet != nil { hold?.setWake(nil) }
         let timer = tellTimeLeft(settings.awakeShowsTime, now: now)
         return [new.nextLook, timer, triggerLook, historyLook].compactMap(\.self).min()
     }

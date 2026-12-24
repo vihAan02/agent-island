@@ -30,6 +30,8 @@ final class AppEnvironment {
         let model = IslandModel(settings: IslandSettings())
         self.model = model
         hotKeys = HotKeys { model.press($0) }
+        // What is held already is held with the lid closed too, from then on.
+        powerHelper.onChange = { model.rebuild() }
     }
 }
 

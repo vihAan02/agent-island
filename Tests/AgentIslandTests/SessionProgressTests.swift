@@ -84,6 +84,70 @@ struct SessionProgressTests {
         #expect(reducer.visibleSessions.map(\.status) == [.working])
     }
 
+    private func registry(_ status: String, _ minute: Double) -> (Double, AgentEvent) {
+        (minute, .claudeRegistry([ClaudeRegistryEntry(pid: 7, sessionID: "s", cwd: "/tmp", status: status, statusUpdatedAt: at(minute), isAlive: true)]))
+    }
+
+    /// No hook tells of an answer given in Claude itself until the command has run.
+    @Test("A command approved in Claude counts as work while it runs")
+    func approvedInClaude() {
+        let asked = [registry("busy", 0), (0.1, hook(.userPromptSubmit)), (1, hook(.permissionRequest) { $0.toolSummary = "make" }), registry("waiting", 1.01)]
+        func stage(_ more: (Double, AgentEvent)...) -> SessionProgress.Stage? {
+            var reducer = SessionReducer()
+            for (minute, event) in asked + more { reducer.apply(event, now: at(minute)) }
+            return reducer.progress(of: id)?.stage
+        }
+        #expect(stage() == .needsUser)
+        #expect(stage(registry("busy", 40)) == .working)
+        // It asks for something else, in the same turn or in another agent.
+        #expect(stage(registry("busy", 40), (41, hook(.permissionRequest) { $0.toolSummary = "rm" })) == .needsUser)
+        #expect(stage(registry("busy", 40), registry("waiting", 41)) == .needsUser)
+        // Word of the first answer, arriving after the second question.
+        #expect(stage((40.1, hook(.permissionRequest) { ($0.toolSummary, $0.agentID) = ("rm", "a") }), registry("busy", 40)) == .needsUser)
+        // Busy from before the question says nothing about it.
+        var reducer = after((0, hook(.userPromptSubmit)), (1, hook(.permissionRequest)))
+        reducer.apply(registry("busy", 1.01).1, now: at(1.01))
+        #expect(reducer.progress(of: id)?.stage == .needsUser)
+    }
+
+    @Test("A session no list vouches for says when it was last heard from")
+    func lastHeard() {
+        #expect(after((0, hook(.userPromptSubmit)), (3, hook(.postToolUse))).progress(of: id)?.lastHeard == at(3))
+        #expect(after(registry("busy", 0), (3, hook(.postToolUse))).progress(of: id)?.lastHeard == nil)
+    }
+
+    @Test("One that goes quiet in the middle of its work is still at work")
+    func quiet() {
+        var reducer = after((0, hook(.userPromptSubmit)))
+        #expect(reducer.tick(now: at(61)) == [id])
+        reducer.drop(id: id)
+        #expect(reducer.visibleSessions.isEmpty)
+        #expect(reducer.progress(of: id)?.stage == .working && reducer.progress(of: id)?.lastHeard == at(0))
+        // The long command ends, and its circle comes back.
+        reducer.apply(hook(.postToolUse) { $0.toolName = "Bash" }, now: at(90))
+        #expect(reducer.visibleSessions.map(\.status) == [.working])
+        reducer.apply(hook(.stop), now: at(91))
+        #expect(reducer.progress(of: id)?.stage == .over)
+    }
+
+    @Test("A Mac that slept did not hear anyone, which is not their silence")
+    func asleep() {
+        var reducer = after((0, hook(.userPromptSubmit)))
+        reducer.noteWake(at: at(600))
+        #expect(reducer.tick(now: at(601)).isEmpty)
+        #expect(reducer.progress(of: id)?.lastHeard == at(600))
+        #expect(reducer.tick(now: at(661)) == [id])
+    }
+
+    @Test("A turn cut short forgets the agents an earlier one left behind")
+    func cutShort() {
+        let left = hook(.stop) { ($0.backgroundAgents, $0.backgroundTasks, $0.backgroundShells) = (1, 2, 1) }
+        for end in [HookEvent.Name.interrupt, .stopFailure] {
+            let progress = after((0, hook(.userPromptSubmit)), (5, left), (6, hook(.userPromptSubmit)), (7, hook(end))).progress(of: id)
+            #expect(progress?.stage == .over && progress?.leftovers == Leftovers(tasks: 0, shells: 1, at: at(5)))
+        }
+    }
+
     // MARK: - Reading
 
     @Test("Stop says what is left, and a failed turn keeps its code")

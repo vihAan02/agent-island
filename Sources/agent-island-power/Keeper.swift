@@ -27,8 +27,9 @@ struct PowerState: Equatable {
 /// Everything a client may ask for. There is nothing else.
 enum Request: Equatable {
     /// Keep the Mac awake, lid closed or not. A client says so again every few seconds,
-    /// since one that goes quiet loses its hold.
-    case hold
+    /// since one that goes quiet loses its hold. `docked` is its word that a display is
+    /// connected, for the kinds that cannot be seen from here: DisplayLink, and Intel Macs.
+    case hold(docked: Bool)
     case release
     case wake(at: Date)
     /// Forget the scheduled wake, and the hold that comes with it.
@@ -38,7 +39,8 @@ enum Request: Equatable {
     init?(line: String) {
         let words = line.split(separator: " ")
         switch (words.first, words.count) {
-        case ("hold", 1): self = .hold
+        case ("hold", 1): self = .hold(docked: false)
+        case ("hold", 2) where words[1] == "docked": self = .hold(docked: true)
         case ("release", 1): self = .release
         case ("cancel", 1): self = .cancel
         case ("status", 1): self = .status
@@ -78,6 +80,12 @@ struct Keeper {
     private var holders: [ClientID: TimeInterval] = [:]
     /// Sleep is off because of this helper, rather than something else on the Mac.
     private(set) var ownsSwitch: Bool
+    /// Sleep has been switched back on since it was last switched off, going by the command
+    /// having worked. macOS's own word is not enough: just after a restart, and just after
+    /// a change, it can still say that sleep is on when it is about to be off.
+    private var isRestored: Bool
+    /// The last holding client's word on whether a display is connected.
+    private var isDocked = false
     private(set) var wakeAt: Date?
     private var wakeHoldUntil: TimeInterval?
     private var lidSleep: (at: TimeInterval, tries: Int)?
@@ -90,6 +98,7 @@ struct Keeper {
     init(ownsSwitch: Bool = false, wakeAt: Date? = nil) {
         self.ownsSwitch = ownsSwitch
         self.wakeAt = wakeAt
+        isRestored = !ownsSwitch
         wasHolding = ownsSwitch
     }
 
@@ -100,8 +109,9 @@ struct Keeper {
 
     // MARK: - Clients
 
-    mutating func hold(_ client: ClientID, at now: Moment) {
+    mutating func hold(_ client: ClientID, docked: Bool = false, at now: Moment) {
         holders[client] = now.uptime
+        isDocked = docked
         wakeHoldUntil = nil
     }
 
@@ -110,6 +120,9 @@ struct Keeper {
     }
 
     mutating func release(_ client: ClientID) { holders[client] = nil }
+
+    /// Switching sleep back on has worked.
+    mutating func restored() { isRestored = true }
 
     /// Why a wake may not be scheduled for then, or nil if it may.
     static func refusal(forWakeAt date: Date, now: Moment) -> String? {
@@ -125,7 +138,8 @@ struct Keeper {
 
     /// Looks at the Mac again and says what to do about it.
     mutating func tick(_ state: PowerState, at now: Moment) -> [Effect] {
-        var effects: [Effect] = []
+        var effects: [Effect] = [], state = state
+        if isDocked { state.hasExternalDisplay = true }
         let gap = now.date.timeIntervalSince1970 - now.uptime
         let hasSlept = clockGap.map { gap - $0 > 5 } ?? false
         clockGap = gap
@@ -146,13 +160,13 @@ struct Keeper {
             // Already off, and not by us: leave it alone, now and when the hold ends.
             // Should that end first, the next tick takes over.
             if !state.sleepDisabled {
-                ownsSwitch = true
+                (ownsSwitch, isRestored) = (true, false)
                 effects.append(.disableSleep)
             }
         } else {
             if wasHolding, ownsSwitch, state.lidClosed { lidSleep = (now.uptime + Self.lidGrace, 0) }
             if ownsSwitch {
-                if state.sleepDisabled { effects.append(.enableSleep) } else { ownsSwitch = false }
+                if state.sleepDisabled || !isRestored { effects.append(.enableSleep) } else { ownsSwitch = false }
             }
             if let due = lidSleep {
                 if !state.lidClosed || hasSlept || (!ownsSwitch && state.sleepDisabled) {

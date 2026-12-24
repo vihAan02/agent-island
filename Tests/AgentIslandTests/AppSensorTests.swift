@@ -54,10 +54,11 @@ struct AppSensorTests {
         #expect(signals.isOn("build", within: 60, at: now + 100), "said again")
         signals.set("BUILD", false, at: now + 101)
         #expect(!signals.isOn("build", within: 0, at: now + 101))
-        for number in 0..<500 { signals.set("s\(number)", true, at: now) }
-        #expect(signals.on.count == 100)
-        signals.set("s1", true, at: now + 5)
-        #expect(signals.isOn("s1", within: 5, at: now + 6), "one it knows can still be renewed")
+        for number in 0..<500 { signals.set("s\(number)", true, at: now + Double(number)) }
+        #expect(signals.on.count == 100 && signals.isOn("s499", within: 0, at: now + 500) && !signals.isOn("s399", within: 0, at: now + 500))
+        signals.set("s400", true, at: now + 500)
+        signals.set("new", true, at: now + 501)
+        #expect(signals.on.count == 100 && signals.isOn("s400", within: 0, at: now + 501) && !signals.isOn("s401", within: 0, at: now + 501), "the oldest makes room")
     }
 
     @Test("Goes by the first line a script prints, and by nothing from one that fails or hangs")
@@ -79,7 +80,12 @@ struct AppSensorTests {
         let start = Date()
         #expect(await ScriptRunner.run(try script("hangs", "#!/bin/sh\necho on\nexec sleep 30\n"), timeout: 0.5) == nil)
         #expect(await ScriptRunner.run(try script("leaves", "#!/bin/sh\necho on\nsleep 20 &\n")) == true)
-        #expect(Date().timeIntervalSince(start) < 10)
+        // What the script waits for goes with it.
+        let hangs = "#!/bin/sh\necho on\nsleep 30 &\necho $! > \(folder.path)/pid\nwait\n"
+        #expect(await ScriptRunner.run(try script("waits", hangs), timeout: 3) == nil)
+        let child = try #require(pid_t(String(contentsOfFile: folder.path + "/pid", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(await Self.waits { kill(child, 0) != 0 })
+        #expect(Date().timeIntervalSince(start) < 20)
     }
 
     @Test("Runs a script no more often than asked, and says when the answer is new")
@@ -118,5 +124,37 @@ struct AppSensorTests {
         #expect(await Self.waits(8) { watch.lastChange(in: folder.path)!.timeIntervalSinceNow > -10 })
         watch.watch([])
         #expect(watch.lastChange(in: folder.path) == nil)
+    }
+
+    /// A render or a recording: macOS says nothing while its file is open.
+    @Test("Notices a file that is written to and never closed", arguments: [true, false])
+    @MainActor
+    func openFile(isOpenBefore: Bool) async throws {
+        let folder = try Self.folder().resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inner = folder.appendingPathComponent("a"), file = inner.appendingPathComponent("render.mov")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        func open() throws -> FileHandle {
+            FileManager.default.createFile(atPath: file.path, contents: nil)
+            return try FileHandle(forWritingTo: file)
+        }
+        var handle = isOpenBefore ? try open() : nil
+        let watch = FolderWatch()
+        watch.watch([folder.path])
+        // Past whatever macOS says about the file being made.
+        try await Task.sleep(for: .milliseconds(300))
+        if handle == nil { handle = try open() }
+        try await Task.sleep(for: .seconds(3))
+        for _ in 0..<2 {
+            let before = Date()
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(try #require(watch.lastChange(in: folder.path)) < before)
+            try handle?.write(contentsOf: Data("frame".utf8))
+            #expect(try #require(watch.lastChange(in: folder.path)) > before)
+        }
+        // A date in the future counts for nothing.
+        try FileManager.default.setAttributes([.modificationDate: Date() + 9000], ofItemAtPath: file.path)
+        #expect(try #require(watch.lastChange(in: folder.path)) <= Date())
+        try handle?.close()
     }
 }

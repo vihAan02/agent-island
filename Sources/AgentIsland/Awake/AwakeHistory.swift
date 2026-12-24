@@ -44,7 +44,7 @@ final class AwakeHistory {
 
     func open(_ path: String) {
         self.path = path
-        spans = FileManager.default.contents(atPath: path).flatMap { try? JSONDecoder().decode([AwakeSpan].self, from: $0) } ?? []
+        spans = SavedList.read(from: FileManager.default.contents(atPath: path))
         guard let last = spans.indices.last, spans[last].ending == nil else { return }
         spans[last].ending = "Agent Island stopped without ending it"
         save()

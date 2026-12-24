@@ -12,6 +12,7 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 |---|---|
 | Stay awake until a chosen session finishes | Tested |
 | Count its background agents and commands | Built |
+| Let go of a chat that has been silent for three hours, if nothing would say that it crashed | Built |
 | When Claude needs you, sleep right away | Tested |
 | When Claude needs you, wait a while first, or stay awake until answered | Built |
 | Sleep through a usage limit, and wake for the reset | Built. The wake needs the lid helper installed |
@@ -25,6 +26,7 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Sleep 20 seconds after the end if the lid is still closed | Built |
 | Never sleep a plugged-in Mac that has an external display | Built |
 | Go back to normal sleep if the app quits, crashes, or hangs | Built |
+| Put the Mac to sleep from the menu while the helper holds it awake | Built. Letting go first, and holding again after, are tested in a dry run |
 | Wake at a set time | Built |
 | Install, update, and remove | Built |
 
