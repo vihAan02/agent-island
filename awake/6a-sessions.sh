@@ -4,7 +4,7 @@
 #   6a-sessions.sh <repo>      after: swift build
 cd "$1"; out=$(mktemp -d); work=$(mktemp -d)
 begin() { h=$(mktemp -d /tmp/ai.XXXX); mkdir -p "$h/.claude/sessions" "$h/.codex"; start=$(date +%s)
-  CFFIXED_USER_HOME=$h CODEX_HOME=$h/.codex .build/debug/AgentIsland --probe 34 -awakeSessions none "$@" > "$h/app.log" 2>&1 & app=$!; }
+  CFFIXED_USER_HOME=$h CODEX_HOME=$h/.codex .build/debug/AgentIsland --probe 34 -awakeSessions none -awakeBatteryFloor '<integer>1</integer>' "$@" > "$h/app.log" 2>&1 & app=$!; }
 at() { while (($(date +%s) - start < $1)); do sleep 0.2; done; }
 say() { printf '  %3d s  %s\n' $(($(date +%s) - start)) "$1"; }
 look() { held=$(pmset -g assertions | grep "pid $app(" | grep -c PreventUserIdle)

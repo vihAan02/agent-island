@@ -11,12 +11,12 @@ hook() { printf '%s' "{\"hook_event_name\":\"$1\",\"session_id\":\"live\",\"cwd\
 look() { held=$(pmset -g assertions | grep "pid $app(" | sed -n 's/.*\(PreventUserIdle[A-Za-z]*\) named: \(".*"\).*/\1 \2/p' | head -1)
   printf '  %3d s  %-32s macOS: %s\n' $SECONDS "$1" "${held:-no hold}"; }
 ls='"tool_name":"Bash","tool_input":{"command":"ls"}'
-finish() { echo "# It holds while Claude works or asks, and lets go two minutes after it finishes"; scene finish 135
+finish() { echo "# It holds while Claude works or asks, and lets go two minutes after it finishes"; scene finish 135 -awakeBatteryFloor '<integer>1</integer>'
   look "before"; hook UserPromptSubmit; look "prompt sent"; hook PermissionRequest "$ls"; look "asks for permission"; hook PostToolUse "$ls"; look "allowed, works on"
   hook Stop; look "finished"; sleep $((110 - SECONDS)); look "nearly two minutes later"; sleep 20; look "after two minutes"; }
-asks() { echo "# Set to sleep right away when Claude needs you"; scene asks 12 -awakeWhenNeeded sleep
+asks() { echo "# Set to sleep right away when Claude needs you"; scene asks 12 -awakeWhenNeeded sleep -awakeBatteryFloor '<integer>1</integer>'
   hook UserPromptSubmit; look "prompt sent"; hook PermissionRequest "$ls"; look "asks for permission"; hook PostToolUse "$ls"; look "allowed, works on"; }
-again() { echo "# A new prompt within the two minutes carries on"; scene again 135
+again() { echo "# A new prompt within the two minutes carries on"; scene again 135 -awakeBatteryFloor '<integer>1</integer>'
   hook UserPromptSubmit; hook Stop; look "finished"; sleep 60; hook UserPromptSubmit; look "new prompt"; sleep $((128 - SECONDS)); look "two minutes after the first end"; }
 battery() { echo "# The battery limit, set to 100% for this run ($(pmset -g batt | grep -o "'.*'"), $(pmset -g batt | grep -o '[0-9]*%'))"; scene battery 8 -awakeBatteryFloor '<integer>100</integer>'
   hook UserPromptSubmit; look "prompt sent"; echo "         the app says: $(grep -o 'Letting.*' "$h/app.log" | tail -1)"; }

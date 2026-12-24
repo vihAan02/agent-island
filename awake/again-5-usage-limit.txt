@@ -1,0 +1,33 @@
+# Auto-continue on, limit resets in 270 s: sleep, then wake 180 s before the reset, then carry on (lid closed, on battery)
+    2 s  lid helper:   disablesleep 1
+    5 s  lid helper:   schedule
+    5 s  lid helper:   disablesleep 0
+    7 s  limit hit
+         app:          Letting this Mac sleep until 10:13 AM, when the usage limit resets
+         macOS:        free to sleep
+   28 s  (app frozen, as it would be in a Mac that is asleep)
+   28 s  lid helper:   sleepnow
+   89 s  lid helper:   sleepnow
+   92 s  lid helper:   wakefully
+   92 s  lid helper:   disablesleep 1
+   97 s  (app thawed, as on waking)
+   97 s  lid helper:   unschedule
+   98 s  after the wake
+         app:          Awake for agent-island-awake
+         macOS:        held awake
+   99 s  Claude carries on
+         app:          Awake for tmp
+         macOS:        held awake
+
+# Auto-continue off: free to sleep, and no wake is asked for
+    2 s  lid helper:   disablesleep 1
+    5 s  lid helper:   disablesleep 0
+    7 s  limit hit
+         app:          Letting this Mac sleep: usage limit reached
+         macOS:        free to sleep
+
+# Auto-continue on but no lid helper to wake the Mac: stays up
+    7 s  limit hit
+         app:          Awake for agent-island-awake
+         macOS:        held awake
+

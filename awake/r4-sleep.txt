@@ -1,0 +1,8 @@
+# Claude works, and the lid helper holds
+    2 s  working                                      never sleep: on            macOS sees: a hold
+# The user picks Put This Mac to Sleep
+    6 s  a moment later                               never sleep: off           macOS sees: no hold
+# On this pretend Mac nothing sleeps, so half a minute later it goes on as before
+   37 s  as soon as the helper holds again            never sleep: on            macOS sees: a hold
+# The app quits
+       the helper was told, in order: disablesleep 1, disablesleep 0, disablesleep 1, disablesleep 0

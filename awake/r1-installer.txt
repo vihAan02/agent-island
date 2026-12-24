@@ -1,0 +1,48 @@
+# BEFORE THE FIX
+
+# Installing it, with nothing in the way
+  says: Installed.
+  installed: com.agentisland.power
+
+# Another program swaps the helper while the password is asked for
+  says: Installed.
+  says: user/power-helper.sh: the swapped-in program was run too
+  installed: com.agentisland.power
+
+# Another program changes the script while the password is asked for
+  says: user/power-helper.sh: line 66: tools/com.agentisland.power: No such file or directory
+  installed: nothing, AND ANOTHER PROGRAM'S LINES RAN AS ROOT
+
+# Run with sudo, by user 501: it is for user 501
+  says: Installed.
+  installed: com.agentisland.power
+  the socket belongs to user: 0
+
+# Run by root itself
+  says: Installed.
+  installed: com.agentisland.power
+
+
+# AFTER THE FIX
+
+# Installing it, with nothing in the way
+  says: Installed.
+  installed: com.agentisland.power
+
+# Another program swaps the helper while the password is asked for
+  says: The helper changed while the password was asked for, so it was not installed.
+  installed: nothing
+
+# Another program changes the script while the password is asked for
+  says: Installed.
+  installed: com.agentisland.power
+
+# Run with sudo, by user 501: it is for user 501
+  says: Installed.
+  installed: com.agentisland.power
+  the socket belongs to user: 501
+
+# Run by root itself
+  says: Run this as the user the helper is for, not as root.
+  installed: nothing
+

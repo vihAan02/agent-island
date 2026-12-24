@@ -1,0 +1,23 @@
+# It holds while Claude works or asks, and lets go two minutes after it finishes
+    0 s  before                           macOS: no hold
+    1 s  prompt sent                      macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+    2 s  asks for permission              macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+    3 s  allowed, works on                macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+    4 s  finished                         macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+  110 s  nearly two minutes later         macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+  130 s  after two minutes                macOS: no hold
+
+# Set to sleep right away when Claude needs you
+    1 s  prompt sent                      macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+    2 s  asks for permission              macOS: no hold
+    3 s  allowed, works on                macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+
+# A new prompt within the two minutes carries on
+    2 s  finished                         macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+   63 s  new prompt                       macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+  128 s  two minutes after the first end  macOS: PreventUserIdleSystemSleep "Agent Island: awake for demo"
+
+# The battery limit, set to 100% for this run ('Battery Power', 9%)
+    1 s  prompt sent                      macOS: no hold
+         the app says: Letting this Mac sleep: battery at 9%
+

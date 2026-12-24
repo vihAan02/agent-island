@@ -1,0 +1,13 @@
+# Nothing is keeping the Mac awake
+  5 s: nothing written in 5 s
+
+# Kept awake, with the drive chosen
+  5 s: start
+  5 s: the drive is written to
+  38 s: the drive is written to
+
+# Ended
+  39 s: end
+  45 s: nothing written in 5 s
+
+  left on the drive: 0 files of Agent Island's

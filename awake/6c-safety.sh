@@ -5,7 +5,7 @@
 #   6c-safety.sh <repo>      after: swift build
 cd "$1"; out=$(mktemp -d)
 scene() { h=$(mktemp -d /tmp/ai.XXXX); mkdir -p "$h/.claude/sessions" "$h/.codex"; echo "# $1"; shift
-  CFFIXED_USER_HOME=$h CODEX_HOME=$h/.codex .build/debug/AgentIsland --probe 8 --until 30 -awakeSessions none "$@" > "$h/app.log" 2>&1 & app=$!; sleep 4
+  CFFIXED_USER_HOME=$h CODEX_HOME=$h/.codex .build/debug/AgentIsland --probe 8 --until 30 -awakeSessions none -awakeBatteryFloor '<integer>1</integer>' "$@" > "$h/app.log" 2>&1 & app=$!; sleep 4
   printf '  app:    %s\n' "$(grep -E '^  (Awake|Letting|Not)' "$h/app.log" | tail -1 | sed 's/^ *//')"
   printf '  macOS:  %s\n' "$(pmset -g assertions | grep "pid $app(" | grep -q PreventUserIdle && echo "held awake" || echo "free to sleep")"; }
 scene "As it comes: stop when hot" > "$out/1" & scene "Heat limit at Normal, so this Mac counts as too hot" -awakeHeatLimit '<integer>0</integer>' > "$out/2" &

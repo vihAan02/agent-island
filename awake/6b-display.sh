@@ -4,7 +4,7 @@
 #   6b-display.sh <repo>      after: swift build
 cd "$1"; out=$(mktemp -d)
 scene() { h=$(mktemp -d /tmp/ai.XXXX); mkdir -p "$h/.claude/sessions" "$h/.codex"; echo "# $1"
-  CFFIXED_USER_HOME=$h CODEX_HOME=$h/.codex .build/debug/AgentIsland --probe 9 --until 30 -awakeSessions none -awakeWithDisplayOn "$2" > "$h/app.log" 2>&1 & app=$!; sleep 4
+  CFFIXED_USER_HOME=$h CODEX_HOME=$h/.codex .build/debug/AgentIsland --probe 9 --until 30 -awakeSessions none -awakeBatteryFloor '<integer>1</integer>' -awakeWithDisplayOn "$2" > "$h/app.log" 2>&1 & app=$!; sleep 4
   for kind in PreventUserIdleSystemSleep PreventUserIdleDisplaySleep; do
     printf '  %-28s %s\n' $kind "$(pmset -g assertions | grep "pid $app(" | grep -q $kind && echo held || echo "not held")"; done; }
 { scene "Keep the display on too: off" '<false/>'; } > "$out/1" & { scene "Keep the display on too: on" '<true/>'; } > "$out/2" & wait

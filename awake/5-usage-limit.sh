@@ -10,7 +10,7 @@ scene() { # length, auto-continue, helper?
     .build/debug/agent-island-power serve --dry-run "$h/mac" > >(while read -r l; do printf '  %3d s  lid helper:   %s\n' $(($(date +%s) - start)) "$l"; done >> "$h/story") & helper=$!
     export AGENT_ISLAND_POWER_SOCKET="$h/mac/sock"; sleep 0.3
   else unset AGENT_ISLAND_POWER_SOCKET; fi
-  CFFIXED_USER_HOME=$h CODEX_HOME=$h/.codex .build/debug/AgentIsland --probe "$1" --keep-awake -awakeSessions none > "$h/app.log" 2>&1 & app=$!
+  CFFIXED_USER_HOME=$h CODEX_HOME=$h/.codex .build/debug/AgentIsland --probe "$1" --keep-awake -awakeSessions none -awakeBatteryFloor '<integer>1</integer>' > "$h/app.log" 2>&1 & app=$!
   export AGENT_ISLAND_SOCKET="$h/Library/Application Support/AgentIsland/island.sock" AGENT_ISLAND_HOOK=.build/debug/agent-island-hook
   for _ in {1..50}; do [[ -S "$AGENT_ISLAND_SOCKET" ]] && break; sleep 0.1; done; sleep 0.3; }
 at() { while (($(date +%s) - start < $1)); do sleep 0.2; done; }

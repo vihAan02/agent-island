@@ -1,0 +1,20 @@
+# While a program runs for 8 seconds, then turned on by hand for 4
+  history:  awake 22 s for longjob 22 s
+            ended because: longjob ended
+  macOS:    held awake for 22 s, the start and end within a second of the history's
+  history:  awake 4 s for Turned on by hand 4 s
+            ended because: Ended by hand
+  macOS:    held awake for 4 s, the start and end within a second of the history's
+
+# A trigger for 8 seconds, with a timer for the last 4
+  history:  awake 8 s for At my desk 8 s, A timer 4 s
+            ended because: Ended by hand
+  macOS:    held awake for 8 s, the start and end within a second of the history's
+
+# Killed after 6 seconds, one second after something changed, and started again
+  history:  awake 5 s for otherjob 5 s, Turned on by hand 0 s
+            ended because: Agent Island stopped without ending it
+
+# With the history switched off
+  history:  no file
+  macOS:    held awake 1 time

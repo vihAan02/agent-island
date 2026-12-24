@@ -1,0 +1,24 @@
+# An app is open
+  at first                           app: Not keeping this Mac awake       macOS: free to sleep
+  Waiter.app opens                   app: Awake because of Waiter          macOS: held awake, after 3 s
+  Waiter.app quits                   app: Not keeping this Mac awake       macOS: free to sleep, after 21 s
+
+# A program runs
+  at first                           app: Not keeping this Mac awake       macOS: free to sleep
+  longjob starts                     app: Awake because of longjob         macOS: held awake, after 3 s
+  longjob ends                       app: Not keeping this Mac awake       macOS: free to sleep, after 21 s
+
+# A folder changed in the last minute
+  at first                           app: Not keeping this Mac awake       macOS: free to sleep
+  a file appears two folders down    app: Awake because of Renders         macOS: held awake, after 3 s
+
+# A signal, sent through the hook helper
+  at first                           app: Not keeping this Mac awake       macOS: free to sleep
+  signal?name=build&state=on         app: Awake because of Build           macOS: held awake, after 0 s
+  signal?name=build&state=off        app: Not keeping this Mac awake       macOS: free to sleep, after 11 s
+
+# A script prints on or off, run every 10 s
+  at first                           app: Not keeping this Mac awake       macOS: free to sleep
+  it starts printing on              app: Awake because of Check           macOS: held awake, after 14 s
+  it goes back to off                app: Not keeping this Mac awake       macOS: free to sleep, after 21 s
+

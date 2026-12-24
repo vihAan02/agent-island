@@ -1,0 +1,23 @@
+# Every test that was added or changed for a finding, run twice
+  finding  test                                                                                  fix out   fix in
+  1        A command approved in Claude counts as work while it runs                             fails     passes
+  1        A command approved long after it was asked about holds until it ends                  fails     passes
+  3        Has let go by the time the Mac is told to sleep                                       fails     passes
+  4        One that no list vouches for holds through three hours of silence, and no more        fails     passes
+  5        One that goes quiet in the middle of its work is still at work                        fails     passes
+  6        A limit outlives the app being started again                                          fails     passes
+  7        Notices a file that is written to and never closed                                    fails     passes
+  8        A turn cut short forgets the agents an earlier one left behind                        fails     passes
+  9        cleansUpAfterACrashWhateverMacOSSaysAtFirst()                                         fails     passes
+  9        undoesAChangeThatHasNotShownYet()                                                     fails     passes
+  10       goesByTheAppsWordOnADisplay()                                                         fails     passes
+  12       Goes by the first line a script prints, and by nothing from one that fails or hangs   fails     passes
+  13       One ended by hand stays ended when for a moment nothing can be told                   fails     passes
+  14       Two chats with limits that reset hours apart both let the Mac sleep                   fails     passes
+  15       One saved entry that cannot be read does not lose the others                          fails     passes
+  15       One saved trigger that cannot be read does not lose the others                        fails     passes
+  PR 27    Every way of ending has words of its own                                              fails     passes
+  PR 28    One entry that cannot be read does not take the others with it                        fails     passes
+
+  Finding 2 is checked by reading and 11 by the installer proof. "PR 27" and "PR 28" are my own.
+  With the fixes in: Test run with 287 tests in 38 suites passed
