@@ -1,27 +1,46 @@
 import AppKit
 import SwiftUI
 
-/// The liquid, and the card that pours out of it.
+/// The liquid, with the card that pours out of it and the meters that hang from the notch.
 struct IslandContent: View, @MainActor Equatable {
     let model: IslandModel
     var shape = LiquidShape()
     var card: CardFrame?
+    var meters: MetersFrame?
 
-    static func == (a: Self, b: Self) -> Bool { a.shape == b.shape && a.card == b.card }
+    static func == (a: Self, b: Self) -> Bool { a.shape == b.shape && a.card == b.card && a.meters == b.meters }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             LiquidLayer(shape: shape).equatable()
-            if let card, let session = model.sessionOnCard(card.id) {
-                ExpandedCard(model: model, session: session, details: card.details)
-                    .frame(width: card.full.width, height: card.full.height, alignment: .topLeading)
-                    .clipShape(RoundedRectangle(cornerRadius: card.cornerRadius, style: .continuous))
-                    // The words grow with the card, so they always fit inside it.
-                    .scaleEffect(min(card.visible.width / card.full.width, card.visible.height / card.full.height), anchor: .top)
-                    .blur(radius: 6 * (1 - card.clarity))
-                    .opacity(card.clarity)
-                    .allowsHitTesting(card.openness > 0.9)
-                    .offset(x: card.visible.midX - card.full.width / 2, y: card.visible.minY)
+            if let meters, meters.clarity > 0, let session = model.sessionOnCard(meters.id) {
+                NotchMeters(model: model, session: session, style: meters.style, width: meters.full.width, unfolded: meters.unfolded)
+                    .frame(width: meters.full.width, height: meters.full.height, alignment: .top)
+                    .frame(height: meters.visible.height, alignment: .top)
+                    .clipped()
+                    .blur(radius: 6 * (1 - meters.clarity))
+                    .opacity(meters.clarity)
+                    .offset(x: meters.visible.minX, y: meters.visible.minY)
+            }
+            if let card {
+                ZStack(alignment: .topLeading) {
+                    // The card passes over the meters on its way across, and hides them.
+                    if card.crossing > 0 { Color.black }
+                    ForEach(card.faces) { face in
+                        if let session = model.sessionOnCard(face.id) {
+                            ExpandedCard(model: model, session: session, details: card.details)
+                                .offset(x: face.shift)
+                                .blur(radius: 6 * (1 - face.clarity))
+                                .opacity(face.clarity)
+                                .allowsHitTesting(face.id == card.id && card.openness > 0.9)
+                        }
+                    }
+                }
+                .frame(width: card.full.width, height: card.full.height, alignment: .topLeading)
+                .clipShape(RoundedRectangle(cornerRadius: card.cornerRadius, style: .continuous))
+                // The words grow with the card, so they always fit inside it.
+                .scaleEffect(min(card.visible.width / card.full.width, card.visible.height / card.full.height), anchor: .top)
+                .offset(x: card.visible.midX - card.full.width / 2, y: card.visible.minY)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -86,7 +105,7 @@ final class IslandView: NSView {
         draw(at: now, scale: window?.backingScaleFactor ?? 2)
 
         let isMoving = model.bubbles.contains { $0.motion.isMoving(at: now) } || model.press?.center != nil
-            || model.cardID != nil && !(model.cardOpenness.isSettled(at: now) && model.detailsOpenness.isSettled(at: now))
+            || model.isCardMoving(at: now)
         let isWorking = model.bubbles.contains { $0.motion.isOut && CircleDrawing.isAnimated($0.session, at: now) }
         let rate: Float = isMoving ? 60 : 30
         if link.preferredFrameRateRange.preferred != rate {
@@ -99,7 +118,9 @@ final class IslandView: NSView {
     func draw(at now: Date, scale: CGFloat) {
         let layouts = IslandLayout.circles(of: model, at: now)
         let card = CardFrame(of: model, circles: layouts, at: now)
-        let content = IslandContent(model: model, shape: LiquidShape(geometry: model.geometry, circles: layouts, card: card), card: card)
+        let meters = MetersFrame(of: model, card: card, at: now)
+        let content = IslandContent(model: model, shape: LiquidShape(geometry: model.geometry, circles: layouts, card: card, meters: meters),
+                                    card: card, meters: meters)
         if hosting.rootView != content {
             hosting.rootView = content
             // Now, not later in the run loop, so the liquid and the circles in it show

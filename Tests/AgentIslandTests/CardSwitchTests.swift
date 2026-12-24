@@ -1,0 +1,300 @@
+import AppKit
+import Testing
+
+@testable import AgentIsland
+
+/// One card for whichever circle was clicked last, and the notch reaching down beside it.
+@Suite("Switching cards, and the meters under the notch")
+@MainActor
+struct CardSwitchTests {
+    private let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                                         notch: CGRect(x: 663.5, y: 0, width: 185, height: 32), hasRealNotch: true)
+    private let start = Date()
+    private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+
+    /// Two circles on the left, `a` and `b`, and `c` on the right.
+    private func island(_ settings: IslandSettings = IslandSettings()) throws -> IslandModel {
+        let model = IslandModel(settings: settings)
+        model.geometry = geometry
+        model.handle(["a", "b", "c"].map { .hook(HookEvent(kind: .claude, name: .userPromptSubmit, sessionID: $0)) }, now: start)
+        for (id, side) in [("a", IslandSide.left), ("b", .left), ("c", .right)] {
+            model.arrangement = try #require(model.arrangement.moving("claude:\(id)", to: side, at: 0))
+        }
+        model.rebuild(now: start)
+        return model
+    }
+
+    private func click(_ id: String, in model: IslandModel, at time: Double) throws {
+        let circle = try #require(model.bubbles.first { $0.id == "claude:\(id)" }).motion.restingPlace
+        model.pressBegan(on: try #require(model.circle(at: circle)), at: circle, now: at(time))
+        model.pressEnded(at: circle, now: at(time))
+    }
+
+    private func card(_ model: IslandModel, at time: Double) throws -> CardFrame {
+        try #require(CardFrame(of: model, circles: IslandLayout.circles(of: model, at: at(time)), at: at(time)))
+    }
+
+    @Test("Clicking another circle turns the open card into that one's, without closing it")
+    func turns() throws {
+        let model = try island()
+        try click("a", in: model, at: 3)
+        let before = try card(model, at: 6)
+        try click("b", in: model, at: 6)
+        #expect(model.expandedID == "claude:b")
+
+        for step in stride(from: 6, through: 8, by: 1.0 / 60) {
+            let card = try card(model, at: step)
+            #expect(card.id == "claude:b")
+            #expect(card.visible == before.visible, "the card itself stays where it is")
+        }
+        #expect(try card(model, at: 6).faces.map(\.id) == ["claude:a"], "it starts out as the old one")
+        let halfway = try card(model, at: 6.12).faces
+        #expect(halfway.count == 2 && halfway[0].shift * halfway[1].shift < 0, "one slides out as the other slides in")
+        let after = try card(model, at: 8)
+        #expect(after.faces == [.init(id: "claude:b", clarity: 1, shift: 0)])
+        #expect(!model.isCardMoving(at: at(8)))
+    }
+
+    @Test("Across the notch, the card slides over in one go")
+    func crosses() throws {
+        let model = try island()
+        try click("a", in: model, at: 3)
+        try click("c", in: model, at: 6)
+        let places = try stride(from: 6, through: 8, by: 1.0 / 60).map { try card(model, at: $0).visible }
+        #expect(places.first!.maxX < geometry.notchRect.minX && places.last!.minX > geometry.notchRect.maxX)
+        #expect(zip(places, places.dropFirst()).allSatisfy { abs($1.minX - $0.minX) < 60 }, "no jumps")
+        #expect(places.allSatisfy { abs($0.width - 320) < 0.5 }, "it never folds up on the way")
+        #expect(try card(model, at: 6).crossing == 0)
+        #expect(try card(model, at: 6.12).crossing > 0.9)
+        #expect(try card(model, at: 8).crossing == 0)
+    }
+
+    @Test("A click before the card is out, or back again halfway, does not make it jump")
+    func quickClicks() throws {
+        let model = try island()
+        try click("a", in: model, at: 3)
+        for (id, time) in [("c", 3.1), ("b", 3.2), ("c", 3.3), ("b", 3.36)] {
+            let before = try card(model, at: time)
+            try click(id, in: model, at: time)
+            let after = try card(model, at: time)
+            #expect(abs(before.visible.minX - after.visible.minX) < 1 && abs(before.visible.width - after.visible.width) < 1, "at \(time)")
+        }
+        // Going straight back carries on from how far it had turned.
+        let turned = try card(model, at: 3.44).faces.first { $0.id == "claude:c" }
+        try click("c", in: model, at: 3.44)
+        let back = try card(model, at: 3.44).faces.first { $0.id == "claude:c" }
+        #expect(abs((turned?.clarity ?? 0) - (back?.clarity ?? 0)) < 0.05)
+        #expect(try card(model, at: 6).faces.map(\.id) == ["claude:c"])
+    }
+
+    @Test("The card goes along when its own circle changes sides")
+    func followsItsCircle() throws {
+        let model = try island()
+        try click("a", in: model, at: 3)
+        model.arrangement = try #require(model.arrangement.moving("claude:a", to: .right, at: 0))
+        model.rebuild(now: at(6))
+        #expect(try card(model, at: 6).visible.maxX < geometry.notchRect.minX, "without a jump")
+        #expect(try card(model, at: 8).visible == model.cardRect, "clicks are taken where it is drawn")
+
+        // Closed, dropped on the other side, and clicked again before it has folded away.
+        model.expand(nil, now: at(8))
+        model.arrangement = try #require(model.arrangement.moving("claude:a", to: .left, at: 0))
+        model.rebuild(now: at(8.05))
+        model.expand("claude:a", now: at(8.1))
+        #expect(try card(model, at: 11).visible == model.cardRect)
+    }
+
+    @Test("A chat that is dropped down stays down for the next agent")
+    func keepsChatOpen() throws {
+        let model = try island()
+        try click("a", in: model, at: 3)
+        model.setDetailsOpen(true, now: at(4))
+        try click("b", in: model, at: 6)
+        #expect(model.detailsOpen)
+        #expect(try card(model, at: 6.1).full.height == ExpandedCard.size(details: 1).height)
+
+        try click("b", in: model, at: 8)
+        #expect(model.expandedID == nil && !model.detailsOpen, "the same circle again closes it")
+        try click("a", in: model, at: 12)
+        #expect(!model.detailsOpen, "and the next one opens folded")
+    }
+
+    @Test("The notch reaches down with the card, beside it, and goes back up with it")
+    func notchHangs() throws {
+        let model = try island()
+        func bottom(_ time: Double) -> CGFloat {
+            let circles = IslandLayout.circles(of: model, at: at(time)), card = CardFrame(of: model, circles: circles, at: at(time))
+            let meters = MetersFrame(of: model, card: card, at: at(time))
+            return LiquidShape(geometry: geometry, circles: circles, card: card, meters: meters).notch.boundingRect.maxY
+        }
+        #expect(abs(bottom(3) - 32) < 0.1)
+        #expect(model.metersRect == nil)
+        for id in ["a", "b", "c"] {
+            model.expand("claude:\(id)", now: at(3))
+            let card = try #require(model.cardRect), meters = try #require(model.metersRect)
+            #expect(!card.intersects(meters), "\(id)")
+            #expect(card.minX >= 12 && card.maxX <= geometry.panelFrame.width - 12, "\(id) stays in the window")
+        }
+        #expect(abs(bottom(6) - model.metersRect!.maxY) < 0.3)
+        model.toggleMeter(.week, now: at(6))
+        #expect(bottom(8) > bottom(6) + 30, "further for a meter that is unfolded")
+        model.expand(nil, now: at(8))
+        #expect(abs(bottom(10) - 32) < 0.3)
+        model.putAwayClosedCard(at: at(10))
+        #expect(model.openMeter == nil && model.cardID == nil)
+    }
+
+    @Test("One meter is unfolded at a time, and stays so from one agent to the next")
+    func oneMeterAtATime() throws {
+        let model = try island()
+        try click("a", in: model, at: 3)
+        model.toggleMeter(.fiveHours, now: at(5))
+        model.toggleMeter(.context, now: at(6))
+        #expect(model.openMeter == .context)
+        #expect(model.meterOpenness.map { $0.value(at: at(8)) } == [0, 0, 1])
+        try click("c", in: model, at: 8)
+        #expect(model.openMeter == .context)
+        model.toggleMeter(.context, now: at(9))
+        #expect(model.openMeter == nil)
+    }
+
+    @Test("The rings keep their order and their distance, whichever of them is a bar", arguments: [140.0, 185, 220])
+    func ringsKeepApart(width: CGFloat) {
+        for unfolded in [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0, 0.5], [0.3, 0.75, 0], [0, 0.02, 1.03]] {
+            let places = MeterRings.places(width: width, unfolded: unfolded)
+            #expect(places.first!.minX >= 5 && places.last!.maxX <= width - 5, "\(unfolded)")
+            #expect(zip(places, places.dropFirst()).allSatisfy { $1.minX - $0.maxX >= 7.9 }, "\(unfolded)")
+            #expect(abs(places.first!.minX - (width - places.last!.maxX)) < 0.01, "in the middle")
+        }
+    }
+
+    @Test("A ring unrolls into a bar as wide as its place, without tearing")
+    func unrolls() {
+        let ring = MeterLine(unrolled: 0).path(in: CGRect(x: 0, y: 0, width: 24, height: 24))
+        #expect(abs(ring.boundingRect.width - 20) < 0.1 && abs(ring.boundingRect.height - 20) < 0.1)
+        #expect(ring.currentPoint.map { abs($0.x - 12) < 0.1 && abs($0.y - 2) < 0.1 } == true, "round to where it began")
+        let bar = MeterLine(unrolled: 1).path(in: CGRect(x: 0, y: 0, width: 105, height: 24)).boundingRect
+        #expect(bar.minX == 2 && bar.maxX == 103 && bar.height == 0)
+    }
+
+    @Test("The newest figures win, whatever order they come in")
+    func newestLimits() throws {
+        let model = try island()
+        func limits(_ used: Double, _ time: Double) -> UsageLimits { UsageLimits(week: .init(used: used, length: UsageLimits.week), readAt: at(time)) }
+        model.note(limits(0.4, 10), for: .codex)
+        model.note(limits(0.2, 5), for: .codex)
+        model.note(nil, for: .codex)
+        #expect(model.limits[.codex]?.week?.used == 0.4)
+        #expect(model.limits[.claude] == nil)
+    }
+
+    @Test("The meters come back as bars when the settings ask for them, with the next card")
+    func followsSetting() throws {
+        let suite = "test.agentisland.meters", defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = IslandSettings(defaults: defaults), model = try island(settings)
+        #expect(settings.meterStyle == .rings, "until told otherwise")
+        try click("a", in: model, at: 3)
+        let rings = try #require(model.metersRect)
+
+        // A press in the settings window closes the card, and the choice comes a moment later.
+        model.expand(nil, now: at(6))
+        func height(_ time: Double) throws -> CGFloat { try #require(MetersFrame(of: model, card: card(model, at: time), at: at(time))).visible.height }
+        let before = try height(6.08)
+        settings.meterStyle = .bars
+        model.rebuild(now: at(6.08))
+        #expect(try height(6.08) == before, "without a jump on its way up")
+        model.putAwayClosedCard(at: at(8))
+
+        try click("b", in: model, at: 8)
+        let bars = try #require(model.metersRect)
+        #expect(bars.height > rings.height + 20)
+        #expect(bars.width == rings.width && bars.minY == rings.minY)
+        #expect(IslandSettings(defaults: defaults).meterStyle == .bars, "and after a relaunch")
+        defaults.set("dials", forKey: "meterStyle")
+        #expect(IslandSettings(defaults: defaults).meterStyle == .rings, "for anything it does not know")
+    }
+
+    @Test("Real clicks on the rings unroll them, and the rest of the menu bar stays free")
+    func clicksLandOnRings() async throws {
+        let model = try island(), clicks = Clicks(on: model)
+        defer { clicks.window.orderOut(nil) }
+        try await clicks.openCard("claude:a")
+        let meters = try #require(model.metersRect)
+        func place(_ meter: Meter) -> CGPoint {
+            let place = MeterRings.places(width: meters.width, unfolded: Meter.allCases.map { $0 == model.openMeter ? 1 : 0 })[meter.rawValue]
+            return CGPoint(x: meters.minX + place.midX, y: meters.minY + place.midY)
+        }
+        try await clicks.send(to: place(.fiveHours))
+        #expect(model.openMeter == .fiveHours)
+        try await clicks.send(to: place(.context))
+        #expect(model.openMeter == .context, "a ring beside the one that is a bar")
+        try await clicks.send(to: place(.week))
+        #expect(model.openMeter == .week)
+        try await clicks.send(to: CGPoint(x: meters.midX, y: meters.minY + 50))
+        #expect(model.openMeter == nil, "on what it says, to roll it up again")
+        #expect(model.expandedID == "claude:a", "the card stays")
+        #expect(!model.takesClicks(at: CGPoint(x: geometry.notchRect.maxX + 60, y: 60)), "nothing there, so nothing taken")
+    }
+
+    @Test("Real clicks on the bars unfold them too")
+    func clicksLandOnBars() async throws {
+        let model = try island(), clicks = Clicks(on: model)
+        defer { clicks.window.orderOut(nil) }
+        try await clicks.openCard("claude:a", meters: .bars)
+        let meters = try #require(model.metersRect)
+        /// So far down the bars, which are 18 points each, and 46 more for one that is unfolded.
+        func down(_ y: CGFloat) -> CGPoint { CGPoint(x: meters.midX, y: meters.minY + y) }
+        try await clicks.send(to: down(9))
+        #expect(model.openMeter == .fiveHours)
+        try await clicks.send(to: down(18 + 46 + 9))
+        #expect(model.openMeter == .week, "the next one, which had moved down")
+        try await clicks.send(to: down(18 + 18 + 46 + 9))
+        #expect(model.openMeter == .context)
+        try await clicks.send(to: down(18 + 18 + 18 + 20))
+        #expect(model.openMeter == nil, "on what it says, to fold it up again")
+        #expect(model.expandedID == "claude:a", "the card stays")
+    }
+}
+
+/// An island in a real window, out of sight, that takes real clicks.
+@MainActor
+private struct Clicks {
+    let model: IslandModel
+    let window = NotchPanel()
+    private let view: IslandView
+
+    init(on model: IslandModel) {
+        self.model = model
+        view = IslandView(model: model)
+        window.setFrame(CGRect(x: -4000, y: 200, width: model.geometry.panelFrame.width, height: 500), display: false)
+        window.contentView = view
+        view.link?.invalidate()
+        window.orderFrontRegardless()
+        view.draw(at: Date().addingTimeInterval(5), scale: 2)
+    }
+
+    func openCard(_ id: String, meters: MeterStyle = .rings) async throws {
+        try await send(to: try #require(model.bubbles.first { $0.id == id }).motion.restingPlace)
+        #expect(model.expandedID == id)
+        model.meterStyle = meters
+        try await settle()
+    }
+
+    /// Clicks, and waits for everything to stop moving.
+    func send(to point: CGPoint) async throws {
+        #expect(model.takesClicks(at: point))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: point.x, y: 500 - point.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        try await settle()
+    }
+
+    private func settle() async throws {
+        view.draw(at: Date().addingTimeInterval(5), scale: 2)
+        try await Task.sleep(for: .milliseconds(100))
+    }
+}
