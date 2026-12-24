@@ -27,6 +27,7 @@ struct SessionReducer: Sendable {
         var call: String?
         var status = AgentStatus.question
         var detail: String?
+        var askedAt = Date.distantPast
     }
 
     /// A failed tool call showing red for a moment, and what to go back to.
@@ -50,6 +51,9 @@ struct SessionReducer: Sendable {
         /// The effort came from a turn rather than from how the process was launched.
         var hasLiveEffort = false
         var requests: [Request] = []
+        /// When Claude's registry went from waiting back to busy. What was asked before then
+        /// has its answer, though no hook says so until an approved command ends.
+        var answeredAt: Date?
         var flash: Flash?
         var quietSince: Date?
         var awaitsBackground = false
@@ -59,6 +63,8 @@ struct SessionReducer: Sendable {
         var lastWork = Date.distantPast
         /// The usage limit that stopped it, until it gets going again.
         var limit: UsageLimit?
+        /// It has done something since it was first seen here, rather than only being listed.
+        var hasActed = false
         /// Hidden by the user, until they next send it a message. Its status is kept up
         /// all the same, for keeping the Mac awake.
         var dismissedAt: Date?
@@ -66,6 +72,8 @@ struct SessionReducer: Sendable {
         var isAway = false
         /// Put away for being finished rather than gone, so it can come straight back.
         var isParked = false
+        /// It was at work when its circle gave up on it for saying nothing.
+        var wasAtWork = false
 
         var isBusy: Bool { session.status == .working || session.status == .plan }
         var isOver: Bool { session.status == .complete || session.status == .idle }
@@ -78,6 +86,7 @@ struct SessionReducer: Sendable {
                 session.refreshBranch()
             }
             if status != .error { limit = nil }
+            (wasAtWork, hasActed) = (false, true)
             session.detail = detail
             session.lastActivity = max(session.lastActivity, date)
             quietSince = nil
@@ -93,10 +102,15 @@ struct SessionReducer: Sendable {
         /// However the turn ended, nothing it started is still running.
         mutating func finish(_ status: AgentStatus, detail: String? = nil, at date: Date) {
             (requests, flash, session.command) = ([], nil, nil)
+            // Only a turn that ends well says what it leaves running. For any other, a tool
+            // that runs later is the one sign of it.
+            if status != .complete { leftovers.tasks = 0 }
             set(status, detail: detail, at: date)
         }
 
         mutating func ask(_ request: Request, at date: Date) {
+            var request = request
+            request.askedAt = date
             flash = nil
             requests.removeAll { $0.agentID == request.agentID && $0.call == request.call }
             requests.append(request)
@@ -154,6 +168,8 @@ struct SessionReducer: Sendable {
     }
 
     private var records: [String: Record] = [:]
+    /// When the Mac last woke. Being silent while it slept says nothing about a session.
+    private var wokeAt = Date.distantPast
     /// Insertion order, so a circle keeps its slot while others come and go.
     private(set) var order: [String] = []
 
@@ -170,20 +186,22 @@ struct SessionReducer: Sendable {
     func progress(of id: String) -> SessionProgress? {
         guard let record = records[id] else { return nil }
         let session = record.session
-        let stage: SessionProgress.Stage = if record.requests.contains(where: { $0.call != Self.openQuestion }) {
+        let answeredAt = record.answeredAt ?? .distantPast
+        let stage: SessionProgress.Stage = if record.requests.contains(where: { $0.call != Self.openQuestion && $0.askedAt >= answeredAt }) {
             .needsUser
         } else if !record.requests.isEmpty {
-            // Codex carries on while a question of this kind is open.
+            // An approved command is running, or Codex carries on with a question open.
             .working
         } else if record.awaitsBackground {
             .over
-        } else if record.isBusy || record.flash != nil {
+        } else if record.isBusy || record.flash != nil || record.wasAtWork {
             .working
         } else {
             .over
         }
         return SessionProgress(stage: stage, since: record.awaitsBackground ? record.leftovers.at : session.statusChangedAt,
-                               lastWork: record.lastWork, leftovers: record.leftovers, limit: record.limit)
+                               lastWork: record.lastWork, lastHeard: record.isRegistered ? nil : lastHeard(from: record), leftovers: record.leftovers,
+                               limit: record.limit, isNews: record.hasActed)
     }
 
     /// Whether the session's main agent is still waiting on a call it asked about.
@@ -344,6 +362,7 @@ struct SessionReducer: Sendable {
         // Work after an error, or well after a turn ended, is a turn that began without
         // a prompt: a retry, or background work reporting back.
         if record.session.status == .error
+            || record.wasAtWork
             || record.isOver && now.timeIntervalSince(record.session.statusChangedAt) > 1 {
             record.resume(at: now)
         }
@@ -391,6 +410,11 @@ struct SessionReducer: Sendable {
 
             let status = "\(entry.status) \(entry.statusUpdatedAt?.timeIntervalSince1970 ?? 0)"
             if status != record.registryStatus {
+                if entry.status == "waiting" {
+                    record.answeredAt = nil
+                } else if entry.status == "busy", record.registryStatus?.hasPrefix("waiting") == true {
+                    record.answeredAt = entry.statusUpdatedAt
+                }
                 record.registryStatus = status
                 applyRegistryStatus(entry, to: &record, now: now)
             }
@@ -459,7 +483,8 @@ struct SessionReducer: Sendable {
         case .apiError(let text):
             // A limit says so in the signal right after this one.
             record.limit = nil
-            if isNews || record.session.status == .error { record.finish(.error, detail: text, at: at) }
+            // Without hooks, Claude's list can say that it stopped a moment before this says why.
+            if isNews || record.session.status == .error || record.isOver && at > record.session.statusChangedAt.addingTimeInterval(-2) { record.finish(.error, detail: text, at: at) }
         case .usageLimit(let limit):
             if record.session.status == .error { record.limit = limit }
         case .commandFinished(let name):
@@ -523,6 +548,11 @@ struct SessionReducer: Sendable {
 
     // MARK: - Time
 
+    private func lastHeard(from record: Record) -> Date { max(record.session.lastActivity, wokeAt) }
+
+    /// The Mac woke from sleep, which nothing could be heard through.
+    mutating func noteWake(at date: Date = Date()) { wokeAt = date }
+
     private enum Due { case flashOver, interrupted, silent, stale, done }
 
     private func due(_ record: Record) -> [(at: Date, what: Due)] {
@@ -532,13 +562,13 @@ struct SessionReducer: Sendable {
         if let flash = record.flash { due.append((flash.until, .flashOver)) }
         if let since = record.quietSince { due.append((since.addingTimeInterval(quietTimeout), .interrupted)) }
         if session.command != nil || record.awaitsBackground {
-            due.append((session.lastActivity.addingTimeInterval(commandTimeout), .silent))
+            due.append((lastHeard(from: record).addingTimeInterval(commandTimeout), .silent))
         }
         // One that is out of sight has nowhere to go.
         guard !record.isAway else { return due }
         if record.isOver { due.append((session.statusChangedAt.addingTimeInterval(retireCompletedAfter), .done)) }
         if !record.isRegistered || session.status == .error {
-            due.append((session.lastActivity.addingTimeInterval(retireStaleAfter), .stale))
+            due.append((lastHeard(from: record).addingTimeInterval(retireStaleAfter), .stale))
         }
         return due
     }
@@ -603,7 +633,12 @@ struct SessionReducer: Sendable {
             return
         }
         record.session.isRetiring = false
-        if record.dismissedAt != nil { record.isAway = true } else { record.session.status = .waiting }
+        if record.dismissedAt != nil {
+            record.isAway = true
+        } else {
+            record.wasAtWork = record.isBusy || record.flash != nil
+            record.session.status = .waiting
+        }
         record.isParked = false
         records[id] = record
     }

@@ -22,6 +22,8 @@ final class PowerHelper {
     private(set) var state = State.notInstalled
     private(set) var isBusy = false
     private(set) var error: String?
+    /// Called once it has been installed or removed, since what is held can depend on it.
+    @ObservationIgnored var onChange: @MainActor () -> Void = {}
 
     init() { refresh() }
 
@@ -52,6 +54,7 @@ final class PowerHelper {
             if !succeeded, !output.contains("(-128)") { error = output.isEmpty ? "The change did not go through." : output }
             isBusy = false
             refresh()
+            onChange()
         }
     }
 

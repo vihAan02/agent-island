@@ -29,7 +29,9 @@ struct PowerHelperTests {
                 guard !isStuck else { continue }
                 switch effect {
                 case .disableSleep: state.sleepDisabled = true
-                case .enableSleep: state.sleepDisabled = false
+                case .enableSleep:
+                    state.sleepDisabled = false
+                    keeper.restored()
                 case .sleepNow, .wakeFully: break
                 }
             }
@@ -46,7 +48,7 @@ struct PowerHelperTests {
         }
 
         mutating func sleep(_ seconds: TimeInterval) { date += seconds }
-        mutating func hold(_ client: Int = 1) { keeper.hold(client, at: now); tick() }
+        mutating func hold(_ client: Int = 1, docked: Bool = false) { keeper.hold(client, docked: docked, at: now); tick() }
         mutating func release(_ client: Int = 1) { keeper.release(client); tick() }
     }
 
@@ -125,6 +127,31 @@ struct PowerHelperTests {
         #expect(!mac.keeper.ownsSwitch)
     }
 
+    /// Just after a restart, macOS can say that sleep is on before it has read that it is off.
+    @Test func cleansUpAfterACrashWhateverMacOSSaysAtFirst() {
+        var mac = Mac(PowerState(sleepDisabled: false), ownsSwitch: true)
+        mac.isStuck = true
+        mac.run(3)
+        #expect(mac.log == [.enableSleep, .enableSleep, .enableSleep] && mac.keeper.ownsSwitch)
+        mac.state.sleepDisabled = true
+        mac.isStuck = false
+        mac.run(2)
+        #expect(!mac.state.sleepDisabled && !mac.keeper.ownsSwitch)
+        #expect(mac.log.count == 4)
+    }
+
+    /// A change that macOS shows late, with the hold let go in between.
+    @Test func undoesAChangeThatHasNotShownYet() {
+        var mac = Mac()
+        mac.isStuck = true
+        mac.hold()
+        mac.isStuck = false
+        mac.release()
+        #expect(mac.log == [.disableSleep, .enableSleep])
+        mac.run(2)
+        #expect(!mac.keeper.ownsSwitch && mac.log.count == 2)
+    }
+
     @Test func keepsTryingToSwitchSleepBackOn() {
         var mac = Mac()
         mac.hold()
@@ -185,6 +212,25 @@ struct PowerHelperTests {
         mac.release()
         mac.run(25)
         #expect(mac.log.contains(.sleepNow) == sleeps)
+    }
+
+    /// A DisplayLink display, say, that only the app can see.
+    @Test func goesByTheAppsWordOnADisplay() {
+        for (docked, onBattery, sleeps) in [(true, false, false), (true, true, true), (false, false, true)] {
+            var mac = Mac(PowerState(lidClosed: true, onBattery: onBattery))
+            mac.hold(docked: docked)
+            mac.release()
+            mac.run(25)
+            #expect(mac.log.contains(.sleepNow) == sleeps)
+        }
+        // Its last word counts, not its first.
+        var mac = Mac(PowerState(lidClosed: true))
+        mac.hold(docked: true)
+        mac.hold()
+        mac.release()
+        mac.run(25)
+        #expect(mac.log.contains(.sleepNow))
+        #expect(Request(line: "hold docked") == .hold(docked: true) && Request(line: "hold undocked") == nil && Request(line: "hold docked 1") == nil)
     }
 
     @Test func triesToSleepThreeTimesAtMost() {
@@ -263,7 +309,7 @@ struct PowerHelperTests {
     // MARK: Requests
 
     @Test func readsOnlyTheRequestsItKnows() {
-        #expect(Request(line: "hold") == .hold)
+        #expect(Request(line: "hold") == .hold(docked: false))
         #expect(Request(line: "wake 1800000000") == .wake(at: Date(timeIntervalSince1970: 1_800_000_000)))
         for line in ["", "hold 5", "wake", "wake soon", "wake -5", "wake 1e9", "wake 1800000000 now", "wake 999999999999", "HOLD", "sleepnow", "hold;ls"] {
             #expect(Request(line: line) == nil, "\(line)")
