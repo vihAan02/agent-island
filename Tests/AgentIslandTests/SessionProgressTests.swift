@@ -130,6 +130,27 @@ struct SessionProgressTests {
         #expect(reducer.progress(of: id)?.stage == .over)
     }
 
+    @Test("One that died at work is over once its chat is open again", arguments: [true, false])
+    func reopened(isStillGoing: Bool) {
+        var reducer = after((0, hook(.userPromptSubmit)))
+        _ = reducer.tick(now: at(61))
+        reducer.drop(id: id)
+        reducer.apply(registry(isStillGoing ? "busy" : "idle", 70).1, now: at(70))
+        // Listed from now on, so its silence no longer ends it.
+        #expect(reducer.progress(of: id)?.lastHeard == nil)
+        #expect(reducer.progress(of: id)?.stage == (isStillGoing ? .working : .over))
+        #expect(reducer.visibleSessions.count == (isStillGoing ? 1 : 0))
+    }
+
+    @Test("The same, if that is seen while its circle is still on its way out")
+    func reopenedOnTheWayOut() {
+        var reducer = after((0, hook(.userPromptSubmit)))
+        _ = reducer.tick(now: at(61))
+        reducer.apply(registry("idle", 61).1, now: at(61))
+        reducer.drop(id: id)
+        #expect(reducer.progress(of: id)?.stage == .over && reducer.visibleSessions.isEmpty)
+    }
+
     @Test("A Mac that slept did not hear anyone, which is not their silence")
     func asleep() {
         var reducer = after((0, hook(.userPromptSubmit)))

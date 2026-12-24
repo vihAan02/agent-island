@@ -450,6 +450,9 @@ struct SessionReducer: Sendable {
                 // Stop says so when a turn ends well. An interrupted one can say nothing.
                 record.quietSince = now
             }
+        case "idle":
+            // It died at work, and its chat is open again.
+            record.wasAtWork = false
         default:
             break
         }
@@ -652,7 +655,7 @@ struct SessionReducer: Sendable {
         if record.dismissedAt != nil {
             record.isAway = true
         } else {
-            record.wasAtWork = record.isBusy || record.flash != nil
+            record.wasAtWork = (record.isBusy || record.flash != nil) && record.quietSince == nil
             record.session.status = .waiting
         }
         record.isParked = false
