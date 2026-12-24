@@ -24,6 +24,8 @@ restart() { echo "# A trigger ended by hand, set to start again after 15 s"; beg
   while [[ $(state) != awake ]] && (($(date +%s) - from < 40)); do sleep 0.3; done; sleep 0.5; show "$(($(date +%s) - from)) s later"; link "triggers?state=off"; }
 scripts() { echo "# The user's own scripts, at the start and end"; printf 'echo "$AGENT_ISLAND_AWAKE: $AGENT_ISLAND_WHY" >> "%s/said"\n' "$work" > "$work/say.sh"
   begin -awakeStartScript "$work/say.sh" -awakeEndScript "$work/say.sh"; link "start"; link "extend?minutes=5"; link "end"; sleep 0.5; echo "  the scripts said:"; sed 's/^/    /' "$work/said"; }
+# Settings outlive a throwaway home, and the last scene leaves the triggers paused.
+forget() { defaults delete test.agentisland.island >/dev/null 2>&1; }; forget; trap forget EXIT
 for s in apple links restart scripts; do ($s; kill $pid) > "$out/$s" 2>/dev/null & done; wait
 for s in apple links restart scripts; do cat "$out/$s"; echo; done
 echo "# What Shortcuts, Spotlight, and Siri find in the bundle"

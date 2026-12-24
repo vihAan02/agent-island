@@ -1,0 +1,44 @@
+# AppleScript: tell application "Agent Island" to ...
+  awake is on                          false
+  keep awake for 45                    done
+  awake is on                          true
+  extend awake by 15                   done
+  awake time left                      3597
+  switch signal "build" to true        done
+  pause triggers                       done
+  resume triggers                      done
+  keep awake for 0                     Test got an error: It has to be between 1 minute and a week.
+  keep awake until session "nobody"    Test got an error: No agent session has that id.
+  let sleep                            done
+  awake is on                          false
+
+# Links, sent through the hook helper
+  at first                                   app: Not keeping this Mac awake       macOS: free to sleep
+  start?minutes=60                           app: Awake until 11:22 AM           macOS: awake
+  extend?minutes=30                          app: Awake until 11:52 AM           macOS: awake
+  end                                        app: Not keeping this Mac awake       macOS: free to sleep
+  start                                      app: Awake until you turn it off      macOS: awake
+  start?minutes=soon                         app: Awake until you turn it off      macOS: awake
+  end                                        app: Not keeping this Mac awake       macOS: free to sleep
+
+# A trigger ended by hand, set to start again after 15 s
+  signal?name=build                          app: Awake because of Build           macOS: awake
+  end                                        app: Not keeping this Mac awake       macOS: free to sleep
+  15 s later                                 app: Awake because of Build           macOS: awake
+  triggers?state=off                         app: Not keeping this Mac awake       macOS: free to sleep
+
+# The user's own scripts, at the start and end
+  start                                      app: Awake until you turn it off      macOS: awake
+  extend?minutes=5                           app: Awake until you turn it off      macOS: awake
+  end                                        app: Not keeping this Mac awake       macOS: free to sleep
+  the scripts said:
+    on: Awake until you turn it off
+    off: Ended by hand
+
+# What Shortcuts, Spotlight, and Siri find in the bundle
+  Is This Mac Being Kept Awake?
+  Keep This Mac Awake
+  Let This Mac Sleep
+  Pause Agent Island Triggers
+  Set Agent Island Triggers
+  Switch an Agent Island Signal
