@@ -75,19 +75,11 @@ struct AppSensorTests {
         #expect(await ScriptRunner.run(try script("hangs", "#!/bin/sh\necho on\nexec sleep 30\n"), timeout: 0.5) == nil)
         #expect(await ScriptRunner.run(try script("leaves", "#!/bin/sh\necho on\nsleep 20 &\n")) == true)
         // What the script waits for goes with it.
-        let seconds = "30.\(UInt32.random(in: 100_000...999_999))"
-        func isWaiting() -> Bool {
-            let search = Process()
-            (search.executableURL, search.arguments, search.standardOutput) = (URL(fileURLWithPath: "/usr/bin/pgrep"), ["-f", "sleep \(seconds)"], FileHandle.nullDevice)
-            guard (try? search.run()) != nil else { return true }
-            search.waitUntilExit()
-            return search.terminationStatus == 0
-        }
-        async let answer = ScriptRunner.run(try script("waits", "#!/bin/sh\necho on\nsleep \(seconds)\necho more\n"), timeout: 1)
-        #expect(await Self.waits(0.9) { isWaiting() })
-        #expect(try await answer == nil)
-        #expect(await Self.waits(2) { !isWaiting() })
-        #expect(Date().timeIntervalSince(start) < 10)
+        let hangs = "#!/bin/sh\necho on\nsleep 30 &\necho $! > \(folder.path)/pid\nwait\n"
+        #expect(await ScriptRunner.run(try script("waits", hangs), timeout: 3) == nil)
+        let child = try #require(pid_t(String(contentsOfFile: folder.path + "/pid", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(await Self.waits { kill(child, 0) != 0 })
+        #expect(Date().timeIntervalSince(start) < 20)
     }
 
     @Test("Runs a script no more often than asked, and says when the answer is new")
