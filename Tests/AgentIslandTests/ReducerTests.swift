@@ -100,6 +100,31 @@ struct ReducerTests {
         #expect(reducer.session(id: SessionReducer.claudeID("s1"))?.status == .question)
     }
 
+    @Test("Reading a transcript's past leaves the turn that is running alone")
+    func replayedMode() {
+        let id = SessionReducer.claudeID("s1"), start = Date(timeIntervalSince1970: 1_800_000_000)
+        func at(_ second: Double) -> Date { start + second }
+        func line(_ second: Double, _ signal: TranscriptSignal) -> AgentEvent { .claudeTranscript(sessionID: "s1", signal: signal, at: at(second)) }
+
+        // An error or an interrupt from before this turn, after a spell in plan mode.
+        for old in [TranscriptSignal.apiError("Overloaded"), .interrupted] {
+            var reducer = SessionReducer()
+            reducer.apply(hook(.userPromptSubmit), now: at(100))
+            for event in [line(20, .permissionMode("plan")), line(50, old), line(100, .permissionMode("default"))] {
+                reducer.apply(event, now: at(101))
+            }
+            #expect(reducer.session(id: id)?.status == .working)
+            #expect(reducer.session(id: id)?.statusChangedAt == at(100), "the turn's clock never runs backwards")
+        }
+
+        // A switch during the turn still counts, from when it was made.
+        var reducer = SessionReducer()
+        reducer.apply(hook(.userPromptSubmit), now: at(100))
+        reducer.apply(line(130, .permissionMode("plan")), now: at(131))
+        #expect(reducer.session(id: id)?.status == .plan)
+        #expect(reducer.session(id: id)?.statusChangedAt == at(130))
+    }
+
     @Test("SessionEnd retires the circle")
     func sessionEndRetires() {
         var reducer = SessionReducer()
