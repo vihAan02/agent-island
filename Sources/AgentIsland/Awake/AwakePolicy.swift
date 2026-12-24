@@ -35,7 +35,7 @@ struct AwakeSession: Codable, Equatable, Identifiable, Sendable {
     /// Takes in how its chat is doing now.
     mutating func note(_ progress: SessionProgress?, now: Date, carriesOn: (AwakeSession, UsageLimit) -> Bool) {
         goneSince = progress == nil ? goneSince ?? now : nil
-        if let progress { limit = progress.limit }
+        if let progress, progress.isNews { limit = progress.limit }
         self.carriesOn = limit.map { carriesOn(self, $0) } ?? false
     }
 }
@@ -100,6 +100,11 @@ struct AwakePolicy: Equatable, Sendable {
     static let headStart: TimeInterval = 600
     /// How long background agents may go without a sound.
     static let taskPatience: TimeInterval = 3600
+    /// The same, when the turn did not say that it left any, but tools still run.
+    static let strayPatience: TimeInterval = 600
+    /// How long one at work may say nothing, if nothing else would tell that its program
+    /// died. A build can take hours without a word.
+    static let silencePatience: TimeInterval = 3 * 3600
     /// How long shell commands count, so a forgotten dev server cannot hold on all night.
     static let shellPatience: TimeInterval = 1800
     /// How far ahead a wake-up Claude has set is worth staying up for.
@@ -158,7 +163,7 @@ struct AwakePolicy: Equatable, Sendable {
                 }
                 switch progress.stage {
                 case .working:
-                    end = .distantFuture
+                    end = progress.lastHeard.map { $0 + Self.silencePatience } ?? .distantFuture
                 case .over:
                     end = finish(of: session, progress, now: now, calendar: calendar)
                 case .needsUser:
@@ -216,7 +221,9 @@ struct AwakePolicy: Equatable, Sendable {
         }
         let wakeAt = limit.resetsAt - Self.limitHeadStart, bedtime = wakeAt - Self.shortestNap
         guard sleepsAtLimit, now < bedtime else { return .up(until: giveUp, wakeAt: nil) }
-        return wakeSet == wakeAt ? .asleep(until: wakeAt, wakeAt: wakeAt) : .up(until: bedtime, wakeAt: wakeAt)
+        // An earlier wake, for another chat, will do: this one's is set once that has come.
+        let isWakeSet = wakeSet.map { now < $0 && $0 <= wakeAt } ?? false
+        return isWakeSet ? .asleep(until: wakeAt, wakeAt: wakeAt) : .up(until: bedtime, wakeAt: wakeAt)
     }
 
     /// When a session whose turn has ended counts as finished, going by what it left behind.
@@ -224,6 +231,8 @@ struct AwakePolicy: Equatable, Sendable {
         let left = progress.leftovers
         var end = progress.since + Self.settle
         if session.startedAt >= progress.since { end = session.startedAt + Self.headStart }
+        // The turn's own last tool can report in a moment after the turn itself.
+        if progress.lastWork > progress.since + 5 { end = max(end, progress.lastWork + Self.strayPatience) }
         if left.tasks > 0 { end = max(end, max(left.at, progress.lastWork) + Self.taskPatience) }
         if left.shells > 0 { end = max(end, left.at + Self.shellPatience) }
         for wakeup in left.wakeups {
