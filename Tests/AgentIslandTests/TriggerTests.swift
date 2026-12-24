@@ -178,6 +178,37 @@ struct TriggerStoreTests {
         #expect(triggers.holding == [trigger, other], "saving it starts it afresh")
     }
 
+    @Test("One ended by hand stays ended when for a moment nothing can be told")
+    func heldBackThroughUnknown() {
+        let (triggers, _) = store(), now = Date()
+        let trigger = AwakeTrigger(name: "Busy", rule: Rule(conditions: [Condition(kind: .cpu(.atLeast, percent: 50))]))
+        triggers.save(trigger)
+        func look(_ cpu: Double?) {
+            var surroundings = Surroundings(date: now, power: Self.plugged)
+            surroundings.cpu = cpu
+            triggers.judge(surroundings)
+        }
+        look(80)
+        triggers.holdBack([trigger.id])
+        look(nil)
+        look(80)
+        #expect(triggers.holding.isEmpty)
+        look(10)
+        look(80)
+        #expect(triggers.holding == [trigger], "its rule has let go once")
+    }
+
+    @Test("One saved trigger that cannot be read does not lose the others")
+    func savedByANewerVersion() throws {
+        let (triggers, defaults) = store(), trigger = onPower()
+        triggers.save(trigger)
+        let key = "awakeTriggers", saved = try #require(defaults.data(forKey: key))
+        var entries = try #require(try JSONSerialization.jsonObject(with: saved) as? [Any])
+        entries.insert(["id": UUID().uuidString, "name": "New", "isOn": true, "rule": ["conditions": [["kind": ["tide": [:]]]]]], at: 0)
+        defaults.set(try JSONSerialization.data(withJSONObject: entries), forKey: key)
+        #expect(Triggers(defaults: defaults).all == [trigger])
+    }
+
     @Test("Keeps the Mac awake through the engine: names itself, and ends ten seconds after")
     func engine() {
         let awake = AwakeController(), settings = IslandSettings(), reducer = SessionReducer(), now = Date()

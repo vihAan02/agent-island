@@ -26,7 +26,7 @@ final class Triggers {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        all = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode([AwakeTrigger].self, from: $0) } ?? []
+        all = SavedList.read(from: defaults.data(forKey: Self.storageKey))
     }
 
     // MARK: - Changing them
@@ -70,9 +70,12 @@ final class Triggers {
     }
 
     func judge(_ surroundings: Surroundings) {
-        let new = Set(all.filter { $0.isOn && $0.rule.holds(in: surroundings) == true }.map(\.id))
+        let answers = Dictionary(uniqueKeysWithValues: all.filter(\.isOn).map { ($0.id, $0.rule.holds(in: surroundings)) })
+        let new = Set(answers.filter { $0.value == true }.keys)
         if new != met { met = new }
-        if !heldBack.isSubset(of: new) { heldBack.formIntersection(new) }
+        // Not being able to tell, as just after a sleep, is not letting go.
+        let kept = heldBack.intersection(answers.filter { $0.value != false }.keys)
+        if kept != heldBack { heldBack = kept }
     }
 
     func read(_ sensors: Set<Sensor>, power: PowerReading, now: Date) -> Surroundings {
