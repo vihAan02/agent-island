@@ -160,8 +160,8 @@ struct AwakePolicyTests {
         #expect(run.holds(66), "its circle has given up by now")
         run.reducer.drop(id: Self.id)
         #expect(run.holds(184))
-        #expect(run.verdict().nextLook == Self.start + 185 * 60)
-        #expect(run.isFinished(185))
+        #expect(run.verdict().nextLook == Self.start + 185 * 60 && run.verdict().silent.isEmpty)
+        #expect(run.isFinished(185) && run.verdict().silent == [Self.id])
     }
 
     @Test("A Mac that slept for hours does not take that for silence")
