@@ -37,7 +37,7 @@ final class Triggers {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         isPaused = defaults.bool(forKey: Self.pausedKey)
-        all = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode([AwakeTrigger].self, from: $0) } ?? []
+        all = SavedList.read(from: defaults.data(forKey: Self.storageKey))
     }
 
     // MARK: - Changing them
@@ -97,9 +97,11 @@ final class Triggers {
     }
 
     func judge(_ surroundings: Surroundings) {
-        let new = Set(all.filter { $0.isOn && $0.rule.holds(in: surroundings) == true }.map(\.id))
+        let answers = Dictionary(uniqueKeysWithValues: all.filter(\.isOn).map { ($0.id, $0.rule.holds(in: surroundings)) })
+        let new = Set(answers.filter { $0.value == true }.keys)
         if new != met { met = new }
-        let left = heldBack.filter { new.contains($0.key) }
+        // Not being able to tell, as just after a sleep, is not letting go.
+        let left = heldBack.filter { id, _ in answers[id].map { $0 != false } ?? false }
         if left != heldBack { heldBack = left }
     }
 
