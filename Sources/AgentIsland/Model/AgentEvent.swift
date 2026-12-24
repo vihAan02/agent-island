@@ -77,6 +77,8 @@ struct HookEvent: Sendable, Equatable {
     var backgroundAgents = 0
     var backgroundTasks = 0
     var env: [String: String] = [:]
+    /// All that the model can hold, in tokens.
+    var contextSize: Int?
 
     /// The id of the session it belongs to, as the reducer keys it.
     var id: String { "\(kind.rawValue):\(sessionID)" }
@@ -102,6 +104,7 @@ struct HookEvent: Sendable, Equatable {
         hook.notificationType = text(payload["notification_type"])
         hook.isInterrupt = payload["is_interrupt"] as? Bool ?? false
         hook.trigger = text(payload["trigger"])
+        hook.contextSize = (payload["context_window"] as? [String: Any])?["context_window_size"] as? Int
 
         hook.effort = EffortTier.parse((payload["effort"] as? [String: Any])?["level"] as? String)
         // Only Claude sets this. A Codex run started from a Claude Code shell inherits
@@ -247,6 +250,8 @@ enum TranscriptSignal: Sendable, Equatable {
     /// A slash command such as `/compact` is over: it finished, failed, or was
     /// cancelled. Claude writes these lines once the command ends.
     case commandFinished(String)
+    /// How much of the context the last answer took, or what compacting left of it.
+    case context(ContextUse)
     /// A line for the session's timeline. Kept by the app, not the reducer.
     case activity(ActivityItem)
 }
@@ -273,6 +278,8 @@ struct CodexEvent: Sendable, Equatable {
         case activity
         /// Something the user or the agent said, for the timeline.
         case message(ActivityItem)
+        /// How much of the context is taken, and of the plan. Either can be missing.
+        case usage(ContextUse?, UsageLimits?)
     }
 
     var threadID: String

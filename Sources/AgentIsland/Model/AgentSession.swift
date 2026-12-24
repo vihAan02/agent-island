@@ -98,6 +98,8 @@ struct AgentSession: Identifiable, Sendable, Equatable {
     /// What it is doing, asking, or complaining about.
     var detail: String?
     var transcriptPath: String?
+    /// How much of its context is taken. Nil until it has answered once.
+    var context: ContextUse?
     var statusChangedAt: Date
     var lastActivity: Date
     /// Set when the session is gone and the circle should slide back into the notch.

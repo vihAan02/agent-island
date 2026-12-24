@@ -57,6 +57,8 @@ struct SessionReducer: Sendable {
         var dismissedAt: Date?
         /// Put away for being finished rather than gone, so it can come straight back.
         var isParked = false
+        /// All that its model can hold, as a hook said, which beats the list of models.
+        var contextSize: Int?
 
         var isBusy: Bool { session.status == .working || session.status == .plan }
         var isOver: Bool { session.status == .complete || session.status == .idle }
@@ -193,6 +195,10 @@ struct SessionReducer: Sendable {
             if let effort = hook.effort {
                 record.session.setEffort(effort)
                 record.hasLiveEffort = true
+            }
+            if let size = hook.contextSize {
+                record.contextSize = size
+                record.session.context?.size = size
             }
             if let mode = hook.permissionMode {
                 record.session.permissionMode = mode
@@ -425,6 +431,11 @@ struct SessionReducer: Sendable {
             }
         case .apiError(let text):
             if isNews || record.session.status == .error { record.finish(.error, detail: text, at: at) }
+        case .context(var use):
+            // Compacting says how much is left, and not of what.
+            if use.model == nil, let known = record.session.context { (use.model, use.size, use.window) = (known.model, known.size, known.window) }
+            if let size = record.contextSize { use.size = size }
+            record.session.context = use
         case .commandFinished(let name):
             guard let command = record.session.command, at > command.startedAt else { return }
             record.finishCommand(name, at: at)
@@ -476,6 +487,8 @@ struct SessionReducer: Sendable {
         case .toolCall(let detail):
             carryOn()
             record.note(detail)
+        case .usage(let context, _):
+            if let context { record.session.context = context }
         case .message(let item):
             if item.kind == .prompt { record.settle(at: at) { $0.call == Self.openQuestion } }
         }
