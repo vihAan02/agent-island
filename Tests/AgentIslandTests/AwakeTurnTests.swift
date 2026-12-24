@@ -31,6 +31,7 @@ struct AwakeTurnTests {
         #expect(ending(agent) { $0.pause = .battery(14) } == "The battery is at 14%")
         #expect(ending(agent) { $0.pause = .heat } == "This Mac is too hot" && ending(agent) { $0.pause = .lowPowerMode } == "Low Power Mode is on")
         #expect(ending(agent) { $0.resting = ["a"] } == "Repo audit needs you")
+        #expect(ending(agent) { ($0.finished, $0.silent) = (["a"], ["a"]) } == "Repo audit has not been heard from for hours")
     }
 
     @Test("After a usage limit, it says whether the Mac will wake for the reset, and if not, why")

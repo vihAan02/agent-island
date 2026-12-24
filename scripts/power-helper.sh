@@ -21,16 +21,19 @@ binary="/Library/PrivilegedHelperTools/$label"
 plist="/Library/LaunchDaemons/$label.plist"
 marker="/var/db/$label.holding"
 script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+# What runs as root is this text, read before the password is asked for. The file belongs
+# to the user, so another program could change it while the question is on screen.
+text="$(cat "$script")"
 
 # Runs one of the root steps below: in a terminal through sudo, and otherwise through
 # the macOS password dialog.
 as_root() {
     if [[ $EUID == 0 ]]; then
-        "$script" "$@"
+        /bin/bash -c "$text" "$script" "$@"
     elif [[ -t 0 ]]; then
-        sudo "$script" "$@"
+        sudo /bin/bash -c "$text" "$script" "$@"
     else
-        osascript - "$script" "$@" <<'APPLESCRIPT'
+        osascript - /bin/bash -c "$text" "$script" "$@" <<'APPLESCRIPT'
 on run arguments
     set command to ""
     repeat with argument in arguments
@@ -51,6 +54,8 @@ stop_helper() {
     done
 }
 
+checksum() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+
 need_root() { [[ $EUID == 0 ]] || { echo "This step runs as root, from install or uninstall." >&2; exit 1; }; }
 
 case "${1:-status}" in
@@ -62,7 +67,10 @@ install)
         swift build -c release --product agent-island-power
         source="$(swift build -c release --show-bin-path)/agent-island-power"
     fi
-    as_root root-install "$source" "$(id -u)"
+    # Under sudo, it is for whoever ran that, and not for root.
+    user="${SUDO_UID:-$(id -u)}"
+    [[ "$user" != 0 ]] || { echo "Run this as the user the helper is for, not as root." >&2; exit 1; }
+    as_root root-install "$source" "$user" "$(checksum "$source")"
     "$binary" status
     ;;
 
@@ -72,11 +80,19 @@ uninstall)
 
 root-install)
     need_root
-    source="$2" user="$3"
-    [[ -f "$source" && "$user" =~ ^[0-9]+$ ]] || { echo "Nothing to install." >&2; exit 1; }
-    stop_helper
+    source="$2" user="$3" sum="$4"
+    [[ -f "$source" && "$user" =~ ^[1-9][0-9]*$ ]] || { echo "Nothing to install." >&2; exit 1; }
     mkdir -p "$(dirname "$binary")"
-    install -o root -g wheel -m 755 "$source" "$binary"
+    # The copy is checked, not the original, which could still change after that.
+    install -o root -g wheel -m 700 "$source" "$binary.new"
+    if [[ "$(checksum "$binary.new")" != "$sum" ]]; then
+        rm -f "$binary.new"
+        echo "The helper changed while the password was asked for, so it was not installed." >&2
+        exit 1
+    fi
+    stop_helper
+    chmod 755 "$binary.new"
+    mv -f "$binary.new" "$binary"
     cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -79,6 +79,16 @@ struct AwakeHistoryTests {
         #expect(opened().spans.isEmpty)
     }
 
+    @Test("One entry that cannot be read does not take the others with it")
+    func oneBroken() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let good = AwakeSpan(startedAt: Self.start, endedAt: Self.start + 60, ending: "The time is up", seconds: 60, causes: ["A timer": 60])
+        var entries = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode([good, good])) as? [[String: Any]])
+        entries[0]["causes"] = "from a later version"
+        try JSONSerialization.data(withJSONObject: entries).write(to: URL(fileURLWithPath: path))
+        #expect(opened().spans == [good])
+    }
+
     @Test("Totals count only the part that came after a date, with the longest first")
     func totals() {
         let start = Self.start

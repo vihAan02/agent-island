@@ -14,10 +14,12 @@ struct WatcherTests {
 
     @Test("A transcript named before it exists is followed once it does")
     func lateTranscript() async throws {
-        let path = NSTemporaryDirectory() + "late-\(UUID().uuidString).jsonl"
-        defer { try? FileManager.default.removeItem(atPath: path) }
+        let folder = NSTemporaryDirectory() + "late-\(UUID().uuidString)", path = folder + "/late.jsonl"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
         let lines = Lines()
-        let watcher = ClaudeWatcher { events in
+        // Not the real list: long chats at work on this Mac would be read first.
+        let watcher = ClaudeWatcher(list: folder) { events in
             lines.add(events.filter { if case .claudeTranscript("late", _, _) = $0 { true } else { false } })
         }
         watcher.hookNamed(path, session: "late")

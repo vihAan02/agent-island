@@ -30,6 +30,7 @@ struct AwakeTurn: Equatable, Sendable {
         let finished = last.filter { verdict.finished.contains($0.id) }.map { session in
             let title = session.title
             return switch session.end {
+            case .agent where verdict.silent.contains(session.id): "\(title.isEmpty ? "A session" : title) has not been heard from for hours"
             case .agent: "\(title.isEmpty ? "A session" : title) finished"
             case .trigger: "\(title.isEmpty ? "A trigger" : title) no longer holds"
             case .date: "The time is up"

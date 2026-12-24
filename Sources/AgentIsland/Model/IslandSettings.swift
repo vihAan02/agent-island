@@ -53,13 +53,13 @@ final class IslandSettings {
     var awakeMoveEvery: TimeInterval { didSet { save(awakeMoveEvery, "awakeMoveEvery") } }
     /// Drives to keep from sleeping, by id, with their names.
     var awakeDrives: [String: String] { didSet { save(awakeDrives, "awakeDrives") } }
-    /// Say so when the Mac starts to be kept awake, and when that ends. No sound is empty.
     var awakeKeepsHistory: Bool { didSet { save(awakeKeepsHistory, "awakeKeepsHistory") } }
     var menuIcon: MenuIcon { didSet { save(menuIcon.rawValue, "menuIcon") } }
     /// Draw the user's own image in one color, as macOS draws its own icons.
     var menuIconIsPlain: Bool { didSet { save(menuIconIsPlain, "menuIconIsPlain") } }
     /// Goes up when the user's own image is another one.
     var menuIconVersion = 0
+    /// Say so when the Mac starts to be kept awake, and when that ends. No sound is empty.
     var awakeNotifies: Bool { didSet { save(awakeNotifies, "awakeNotifies") } }
     var awakeStartSound: String { didSet { save(awakeStartSound, "awakeStartSound") } }
     var awakeEndSound: String { didSet { save(awakeEndSound, "awakeEndSound") } }
