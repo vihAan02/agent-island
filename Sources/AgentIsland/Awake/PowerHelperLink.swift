@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The app's end of the power helper: asks it to keep the Mac awake with the lid closed,
@@ -101,13 +102,16 @@ final class PowerHelperLink: @unchecked Sendable {
         onWakeSet(new)
     }
 
+    /// Calls back once the helper has answered everything asked of it so far.
+    func afterwards(_ action: @escaping @Sendable () -> Void) { queue.async(execute: action) }
+
     /// Asks for the hold, again or for the first time, connecting if need be.
     private func remind() {
         guard isWanted else { return }
         if let wantedWake, wantedWake != wakeSet { askForWake() }
         if fd < 0 { connect() }
         guard fd >= 0 else { return set(.failed("The lid helper is not answering.")) }
-        switch ask("hold") {
+        switch ask(Self.isDocked ? "hold docked" : "hold") {
         case "ok": set(.holding)
         case let reply?: set(.failed("The lid helper could not do it: \(reply)"))
         case nil:
@@ -115,6 +119,14 @@ final class PowerHelperLink: @unchecked Sendable {
             disconnect()
             set(.failed("The lid helper stopped."))
         }
+    }
+
+    /// Whether a display other than the Mac's own is connected. The helper cannot see every
+    /// kind. macOS makes one up, of no known make, for a Mac with no display at all.
+    private static var isDocked: Bool {
+        var displays = [CGDirectDisplayID](repeating: 0, count: 16), count: UInt32 = 0
+        guard CGGetOnlineDisplayList(16, &displays, &count) == .success else { return false }
+        return displays.prefix(Int(count)).contains { CGDisplayIsBuiltin($0) == 0 && CGDisplayVendorNumber($0) != 0x756E_6B6E }
     }
 
     private func set(_ new: State) {

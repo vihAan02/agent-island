@@ -24,6 +24,11 @@ final class AppEnvironment {
     let hooks = HookManager()
     let powerHelper = PowerHelper()
     let model = IslandModel(settings: IslandSettings())
+
+    private init() {
+        // What is held already is held with the lid closed too, from then on.
+        powerHelper.onChange = { [model] in model.rebuild() }
+    }
 }
 
 @MainActor

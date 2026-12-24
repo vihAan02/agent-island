@@ -76,7 +76,7 @@ final class PowerServer: @unchecked Sendable {
             log.notice("\(String(describing: effect), privacy: .public)")
             switch effect {
             case .disableSleep: if !power.setSleepDisabled(true) { log.error("could not switch sleep off") }
-            case .enableSleep: if !power.setSleepDisabled(false) { log.error("could not switch sleep back on") }
+            case .enableSleep: if power.setSleepDisabled(false) { keeper.restored() } else { log.error("could not switch sleep back on") }
             case .sleepNow: power.sleepNow()
             case .wakeFully: power.wakeFully()
             }
@@ -157,8 +157,8 @@ final class PowerServer: @unchecked Sendable {
         switch request {
         case .status:
             return status
-        case .hold:
-            keeper.hold(id, at: now)
+        case .hold(let docked):
+            keeper.hold(id, docked: docked, at: now)
             update()
             return power.state.sleepDisabled ? "ok" : "error could not switch sleep off"
         case .release:
