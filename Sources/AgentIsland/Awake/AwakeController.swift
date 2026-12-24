@@ -81,7 +81,8 @@ final class AwakeController {
 
     // MARK: - Sleeping
 
-    /// Puts the Mac to sleep, and leaves everything switched on for when it is woken.
+    /// Puts the Mac to sleep, and leaves the sessions switched on for when it is woken. The
+    /// timer ends with it or not, as with any other sleep.
     ///
     /// While the lid helper holds, this is the only way to: macOS's switch for never
     /// sleeping turns down Sleep in the Apple menu too.
