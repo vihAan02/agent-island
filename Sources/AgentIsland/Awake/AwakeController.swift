@@ -23,11 +23,9 @@ final class AwakeController {
     /// Brings back the sessions switched on when the app last ran. `onChange` is called when
     /// the battery, the heat, or a wake from sleep calls for another look.
     func start(onChange: @escaping @MainActor @Sendable () -> Void) {
-        if let data = UserDefaults.standard.data(forKey: Self.storageKey) {
-            sessions = (try? JSONDecoder().decode([AwakeSession].self, from: data)) ?? []
-            // Its chat gets time to be found again.
-            for index in sessions.indices { sessions[index].goneSince = nil }
-        }
+        sessions = SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey))
+        // Its chat gets time to be found again.
+        for index in sessions.indices { sessions[index].goneSince = nil }
         limits = PowerLimits(onChange: onChange)
         hold = PowerHold { [weak self] state in
             Task { @MainActor in self?.lid = state }

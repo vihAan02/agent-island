@@ -64,6 +64,7 @@ struct AwakePolicyTests {
     @Test("A session holds while it works, and for two minutes after")
     func finishes() {
         let run = Run()
+        run.registry(0, "busy")
         run.at(0, .userPromptSubmit)
         #expect(run.holds(300), "however long the turn takes")
         #expect(run.verdict().nextLook == nil, "nothing to look at until something happens")
@@ -120,6 +121,46 @@ struct AwakePolicyTests {
         #expect(run.holds(60))
     }
 
+    @Test("A command approved long after it was asked about holds until it ends")
+    func approvedLate() {
+        let run = Run()
+        run.registry(0, "busy")
+        run.at(0, .userPromptSubmit)
+        run.at(1, .permissionRequest) { $0.toolSummary = "make" }
+        run.registry(1.01, "waiting")
+        #expect(run.verdict(40).resting == [Self.id], "nobody has answered for half an hour")
+        run.registry(41, "busy")
+        #expect(run.holds(200))
+        run.at(201, .postToolUse) { $0.toolSummary = "make" }
+        run.at(202, .stop)
+        #expect(run.isFinished(204))
+    }
+
+    @Test("One that no list vouches for holds through three hours of silence, and no more", arguments: [false, true])
+    func silent(isHidden: Bool) {
+        let run = Run()
+        run.at(0, .userPromptSubmit)
+        run.at(5, .preToolUse) { $0.toolName = "Bash" }
+        if isHidden {
+            run.reducer.dismiss(id: Self.id, now: run.now)
+            run.reducer.drop(id: Self.id)
+        }
+        #expect(run.holds(66), "its circle has given up by now")
+        run.reducer.drop(id: Self.id)
+        #expect(run.holds(184))
+        #expect(run.verdict().nextLook == Self.start + 185 * 60)
+        #expect(run.isFinished(185))
+    }
+
+    @Test("A Mac that slept for hours does not take that for silence")
+    func sleptThrough() {
+        let run = Run()
+        run.at(0, .userPromptSubmit)
+        run.reducer.noteWake(at: Self.start + 600 * 60)
+        #expect(run.holds(601))
+        #expect(run.isFinished(780))
+    }
+
     @Test("Switched on while idle, it has ten minutes to be given something to do")
     func headStart() {
         let run = Run()
@@ -133,6 +174,27 @@ struct AwakePolicyTests {
     }
 
     // MARK: - Left running
+
+    @Test("Agents still at work after a turn that was cut short", arguments: [HookEvent.Name.interrupt, .stopFailure])
+    func strays(end: HookEvent.Name) {
+        let run = Run()
+        run.at(0, .userPromptSubmit)
+        run.at(5, end)
+        #expect(run.holds(6))
+        run.at(6, .postToolUse) { $0.agentID = "a" }
+        run.at(14, .postToolUse) { $0.agentID = "a" }
+        #expect(run.holds(23))
+        #expect(run.isFinished(24))
+    }
+
+    @Test("The turn's own last tool, reported a moment late, does not count")
+    func lateTool() {
+        let run = Run()
+        run.at(0, .userPromptSubmit)
+        run.at(5, .stop)
+        run.at(5.01, .postToolUse)
+        #expect(run.isFinished(7))
+    }
 
     @Test("Background agents hold it well past the fifteen minutes the circle waits")
     func backgroundAgents() {
@@ -350,5 +412,29 @@ struct AwakePolicyTests {
         model.rebuild(now: Self.start + 7 * 60)
         #expect(!model.awake.isOn(id) && !model.awake.verdict.isHolding)
         #expect(UserDefaults.standard.data(forKey: "awakeSessions") == nil)
+    }
+
+    // MARK: - Around it
+
+    @Test("One saved entry that cannot be read does not lose the others")
+    func savedByANewerVersion() throws {
+        let good = [AwakeSession(end: .never, title: "a", startedAt: Self.start), AwakeSession(end: .agent(id: "claude:t"), title: "b", startedAt: Self.start)]
+        var entries = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(good)) as? [Any])
+        entries.insert(["end": ["moonrise": [:]], "startedAt": 0], at: 1)
+        entries.append("nonsense")
+        #expect(SavedList.read(AwakeSession.self, from: try JSONSerialization.data(withJSONObject: entries)) == good)
+        #expect(SavedList.read(AwakeSession.self, from: nil).isEmpty && SavedList.read(AwakeSession.self, from: Data("x".utf8)).isEmpty)
+    }
+
+    @Test("The model tells a sleep by its clocks, and not a busy or idle spell")
+    @MainActor func clocks() {
+        let model = IslandModel(settings: IslandSettings())
+        model.reducer.apply(.hook(HookEvent(kind: .claude, name: .userPromptSubmit, sessionID: "s")), now: Self.start)
+        func heard() -> Date? { model.reducer.progress(of: Self.id)?.lastHeard }
+        model.noteSleep(now: Self.start, uptime: 1000)
+        model.noteSleep(now: Self.start + 7200, uptime: 8200)
+        #expect(heard() == Self.start)
+        model.noteSleep(now: Self.start + 14400, uptime: 8210)
+        #expect(heard() == Self.start + 14400)
     }
 }
