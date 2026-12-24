@@ -164,6 +164,14 @@ enum DevTools {
             fflush(stdout)
         }
         model.start()
+        // Only against a pretend helper, since it would put the Mac to sleep.
+        if let flag = CommandLine.arguments.firstIndex(of: "--sleep-now"), CommandLine.arguments.indices.contains(flag + 1),
+           let delay = Double(CommandLine.arguments[flag + 1]), PowerHelperLink.testSocket != nil {
+            Task {
+                try? await Task.sleep(for: .seconds(delay))
+                model.awake.sleepNow()
+            }
+        }
         if let flag = CommandLine.arguments.firstIndex(of: "--script"), CommandLine.arguments.indices.contains(flag + 1),
            let lines = try? String(contentsOfFile: CommandLine.arguments[flag + 1], encoding: .utf8) {
             for line in lines.split(separator: "\n") {
