@@ -211,6 +211,32 @@ struct SideTests {
         #expect(model.limitsWanted == nil, "at the notch, only for a card")
     }
 
+    @Test("Plan mode is work too, but not a plan that waits for an answer")
+    func limitsInPlanMode() {
+        let model = island(.right, sessions: 1)
+        model.note(UsageLimits(fiveHours: nil, week: nil, readAt: at(0)), for: .claude)
+        var hook = HookEvent(kind: .claude, name: .userPromptSubmit, sessionID: "s0")
+        hook.permissionMode = "plan"
+        model.handle([.hook(hook)], now: at(1))
+        #expect(model.sessions.first?.status == .plan && model.limitsWanted?.1 == 600)
+        (hook.name, hook.toolName) = (.preToolUse, "ExitPlanMode")
+        model.handle([.hook(hook)], now: at(2))
+        #expect(model.reducer.progress(of: "claude:s0")?.stage != .working && model.limitsWanted == nil)
+    }
+
+    @Test("With nobody at work and no figures to be had, it gives up looking")
+    func limitsNeverKnown() {
+        let model = island(.right, sessions: 1)
+        model.handle([.hook(HookEvent(kind: .claude, name: .stop, sessionID: "s0"))], now: at(1))
+        #expect(model.limitsWanted != nil)
+        model.limitsTries = 3
+        #expect(model.limitsWanted == nil)
+        model.handle([.hook(HookEvent(kind: .claude, name: .userPromptSubmit, sessionID: "s0"))], now: at(2))
+        #expect(model.limitsWanted?.1 == 600, "it is worth another look once Claude works")
+        model.note(UsageLimits(fiveHours: nil, week: nil, readAt: at(3)), for: .claude)
+        #expect(model.limitsTries == 0)
+    }
+
     @Test("Changing the edge puts the island there with nothing open, and it is remembered")
     func settings() throws {
         let name = "side-\(UUID())", defaults = try #require(UserDefaults(suiteName: name))

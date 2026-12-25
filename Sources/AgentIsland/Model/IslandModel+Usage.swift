@@ -65,14 +65,17 @@ extension IslandModel {
         if let session = expandedID.flatMap(reducer.session) { return (session, Self.limitsInterval) }
         guard geometry.isVertical else { return nil }
         if openMeter != nil { return (islandSession, Self.limitsInterval) }
-        let isWorking = sessions.contains { $0.kind == .claude && $0.status == .working }
-        return isWorking || limits[.claude] == nil ? (islandSession, Self.ringsInterval) : nil
+        // In plan mode too, but not while a plan or a question waits for an answer.
+        let isWorking = sessions.contains { $0.kind == .claude && reducer.progress(of: $0.id)?.stage == .working }
+        // With nobody at work and nothing known, a few tries are enough. There may be no plan.
+        return isWorking || limits[.claude] == nil && limitsTries < 3 ? (islandSession, Self.ringsInterval) : nil
     }
 
     /// Keeps the newest figures for each agent's plan.
     func note(_ new: UsageLimits?, for kind: AgentKind) {
         guard let new, new.readAt > limits[kind]?.readAt ?? .distantPast else { return }
         limits[kind] = new
+        if kind == .claude { limitsTries = 0 }
         onChange()
     }
 
@@ -81,6 +84,7 @@ extension IslandModel {
     func refreshLimits(for session: AgentSession, every interval: TimeInterval, now: Date) {
         guard session.kind == .claude, now.timeIntervalSince(limitsCheckedAt) >= interval else { return }
         limitsCheckedAt = now
+        limitsTries += 1
         let pid = session.pid
         Task {
             // What is on disk shows at once, and is often recent enough.

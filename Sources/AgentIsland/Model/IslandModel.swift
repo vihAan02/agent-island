@@ -86,6 +86,8 @@ final class IslandModel {
     var openMeter: Meter?
     @ObservationIgnored var meterOpenness = Meter.allCases.map { _ in SpringMotion(at: 0, now: .distantPast) }
     @ObservationIgnored var limitsCheckedAt = Date.distantPast
+    /// How often that was in a row with nothing to show for it.
+    @ObservationIgnored var limitsTries = 0
     /// At a side of the screen, the island always shows the meters, and opens to say more:
     /// from 0, the rings, to 1, all of it.
     @ObservationIgnored var islandOpenness = SpringMotion(at: 0, now: .distantPast)
