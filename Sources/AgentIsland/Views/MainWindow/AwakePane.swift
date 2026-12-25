@@ -15,17 +15,27 @@ struct AwakePane: View {
     var body: some View {
         Form {
             Section {
-                Label(model.awake.summary, systemImage: model.awake.verdict.isHolding ? "cup.and.saucer.fill" : "moon.zzz")
-                if model.awakeChoices.isEmpty {
-                    Text("No agents running").foregroundStyle(.secondary)
+                Toggle(isOn: Binding { model.awake.isSwitchedOn } set: { model.switchAwake($0) }) {
+                    Label(model.awake.summary, systemImage: model.awake.verdict.isHolding ? "cup.and.saucer.fill" : "moon.zzz")
                 }
+                Picker("Switching it on", selection: $settings.awakeSwitch) {
+                    ForEach(LaunchTimer.allCases.filter { $0 != .off }) { Text($0.label) }
+                }
+            } header: {
+                Text("Keep this Mac awake")
+            } footer: {
+                Text("Right-click the menu bar icon, or click it with two fingers, for the same switch. The icon is filled in while this Mac is being kept awake.")
+            }
+
+            Section {
+                Toggle("Every agent", isOn: Binding { model.awake.isOn("agents") } set: { model.keepAwakeForAll($0) })
                 ForEach(model.awakeChoices) { choice in
                     Toggle(choice.title, isOn: Binding { choice.isOn } set: { model.keepAwake(choice.id, title: choice.title, $0) })
                 }
             } header: {
                 Text("Keep awake until it finishes")
             } footer: {
-                Text("Each switch turns itself off two minutes after its session finishes, background agents included. The Mac stays awake until the last one is done. A command left running in the background counts for half an hour.")
+                Text("Each switch turns itself off two minutes after its session finishes, background agents included. The Mac stays awake until the last one is done. Every agent counts those that start meanwhile too, and gives the first one ten minutes to start. A command left running in the background counts for half an hour.")
             }
 
             AwakeTimerSection(model: model, settings: settings)

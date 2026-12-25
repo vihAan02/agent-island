@@ -25,6 +25,12 @@ extension IslandModel {
         rebuild()
     }
 
+    /// Until every agent has finished, those that start meanwhile included.
+    func keepAwakeForAll(_ on: Bool) {
+        if on { awake.turnOn(.agents) } else { awake.turnOff("agents") }
+        rebuild()
+    }
+
     /// Keeps the Mac awake for a while, whatever the agents do.
     func keepAwake(_ end: AwakeSession.End) {
         awake.turnOn(end)
@@ -88,10 +94,20 @@ extension IslandModel {
     /// A key that works in every app was pressed.
     func press(_ action: HotKeys.Action) {
         switch action {
-        case .awake: follow(awake.sessions.isEmpty ? .start(minutes: nil) : .end)
+        case .awake: switchAwake()
         case .triggers: follow(.triggers(isOn: awake.triggers.isPaused))
         case .window: MainWindowController.shared.show()
         }
+    }
+
+    /// The one switch for all of it. Off ends whatever is on. On leaves alone what is already
+    /// waiting, for an answer or for a limit to reset.
+    func switchAwake() { switchAwake(!awake.isSwitchedOn) }
+
+    func switchAwake(_ on: Bool) {
+        guard on else { return letSleep() }
+        awake.waitAgain()
+        keepAwake(settings.awakeSwitch.end(from: Date()) ?? .agents)
     }
 
     func letSleep() {

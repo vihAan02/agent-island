@@ -28,11 +28,14 @@ struct AwakeTurn: Equatable, Sendable {
             return "Usage limit reached until \(time(limit.resetsAt)). \(reason)"
         }
         if let waiting = resting.first { return "\(waiting.title.isEmpty ? "An agent" : waiting.title) needs you" }
-        let finished = last.filter { verdict.finished.contains($0.id) }.map { session in
+        let over = last.filter { verdict.finished.contains($0.id) }
+        // The agents that finished say more than that all of them have.
+        let finished = over.filter { $0.end != .agents || over.count == 1 }.map { session in
             let title = session.title
             return switch session.end {
             case .agent where verdict.silent.contains(session.id): "\(title.isEmpty ? "A session" : title) has not been heard from for hours"
             case .agent: "\(title.isEmpty ? "A session" : title) finished"
+            case .agents: session.hasJoined == true ? "Every agent finished" : "No agent started"
             case .trigger: "\(title.isEmpty ? "A trigger" : title) no longer holds"
             case .date: "The time is up"
             case .app(_, let name): "\(name) quit"

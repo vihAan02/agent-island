@@ -38,6 +38,7 @@ final class AppEnvironment {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panelController: PanelController?
+    private var iconClicks: IconClicks?
     /// The links that opened the app, which macOS hands over before it has launched. Nil once
     /// it has.
     private var earlyLinks: [AwakeLink]? = []
@@ -69,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         panelController = PanelController(model: model)
+        iconClicks = IconClicks { model.switchAwake() }
         if !isDemo {
             AppEnvironment.shared.hooks.updateInstalledHooks()
             model.start()

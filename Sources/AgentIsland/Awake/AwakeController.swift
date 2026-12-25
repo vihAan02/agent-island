@@ -35,10 +35,9 @@ final class AwakeController {
     /// Brings back the sessions switched on when the app last ran. `onChange` is called when
     /// the battery, the heat, the lid, or a wake from sleep calls for another look.
     func start(settings: IslandSettings, onChange: @escaping @MainActor @Sendable () -> Void) {
-        sessions = Self.restored(SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey)), early: sessions, now: Date())
+        sessions = Self.restored(SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey)), early: sessions,
+                                 launch: settings.awakeAtLaunch.end(from: Date()), now: Date())
         history.open(IslandPaths.awakeHistory)
-        // One still going from last time stays.
-        if !isOn("timer"), let end = settings.awakeAtLaunch.end(from: Date()) { turnOn(end) }
         self.onChange = onChange
         limits = PowerLimits(onChange: onChange)
         triggers.onChange = onChange
@@ -78,14 +77,21 @@ final class AwakeController {
     }
 
     /// What was saved and still counts, with what has been switched on since the app was
-    /// opened. A shortcut that opens it can be quicker than `start`.
-    nonisolated static func restored(_ saved: [AwakeSession], early: [AwakeSession], now: Date) -> [AwakeSession] {
+    /// opened, and what is to start with it. A shortcut that opens it can be quicker than `start`.
+    nonisolated static func restored(_ saved: [AwakeSession], early: [AwakeSession], launch: AwakeSession.End? = nil, now: Date) -> [AwakeSession] {
         var sessions = saved.filter { session in
             if case .date(let date) = session.end, date <= now { return false }
             return !early.contains { $0.id == session.id }
         } + early
         // Its chat gets time to be found again.
         for index in sessions.indices { sessions[index].goneSince = nil }
+        // A timer still going from last time stays. Waiting for the agents starts afresh, with
+        // time for the first of them to start.
+        if let launch {
+            let new = AwakeSession(end: launch, startedAt: now)
+            if launch == .agents { sessions.removeAll { $0.id == new.id } }
+            if !sessions.contains(where: { $0.id == new.id }) { sessions.append(new) }
+        }
         return sessions
     }
 
@@ -135,6 +141,16 @@ final class AwakeController {
 
     func isOn(_ id: AwakeSession.ID) -> Bool { sessions.contains { $0.id == id } }
 
+    /// What the one switch shows, and what the icon does: on while the Mac is held. Also while
+    /// only the battery or the heat stands in the way, since switching it on would not help.
+    var isSwitchedOn: Bool { verdict.isHolding || verdict.pause != nil && !sessions.isEmpty }
+
+    /// Gives the user as long to answer as if those that wait had been switched on just now.
+    func waitAgain(now: Date = Date()) {
+        for index in sessions.indices where verdict.resting.contains(sessions[index].id) && sessions[index].limit == nil { sessions[index].startedAt = now }
+        save()
+    }
+
     /// The one that is not for an agent.
     var timer: AwakeSession? { sessions.first { $0.id == "timer" } }
 
@@ -143,6 +159,7 @@ final class AwakeController {
         let session = AwakeSession(end: end, title: title, startedAt: now)
         sessions.removeAll { $0.id == session.id }
         sessions.append(session)
+        if session.isForAgent, let all = sessions.firstIndex(where: { $0.end == .agents }) { sessions[all].skipped?.remove(session.id) }
         save()
     }
 
@@ -155,7 +172,17 @@ final class AwakeController {
 
     func turnOff(_ id: AwakeSession.ID) {
         triggers.holdBack(Set(sessions.filter { $0.id == id }.compactMap(\.trigger)))
+        if let all = sessions.firstIndex(where: { $0.end == .agents }) {
+            if sessions[all].id == id {
+                sessions.removeAll { $0.isForAgent && $0.hasJoined == true }
+            } else if sessions.contains(where: { $0.id == id && $0.isForAgent }) {
+                // It would only be back at the next look.
+                sessions[all].skipped = (sessions[all].skipped ?? []).union([id])
+            }
+        }
         sessions.removeAll { $0.id == id }
+        // Without the last of them there is nothing left to wait for.
+        if !sessions.contains(where: \.isForAgent) { sessions.removeAll { $0.end == .agents && $0.hasJoined == true } }
         save()
     }
 
@@ -200,6 +227,8 @@ final class AwakeController {
         }
 
         var current = sessions
+        let wakeSet = PowerHelper.isInstalled ? wakeSet : nil
+        join(&current, from: reducer, policy: settings.awakePolicy, wakeSet: wakeSet, now: now)
         for trigger in triggers.holding where !current.contains(where: { $0.end == .trigger(id: trigger.id) }) {
             current.append(AwakeSession(end: .trigger(id: trigger.id), startedAt: now))
         }
@@ -221,7 +250,7 @@ final class AwakeController {
             current[index].note(reducer.progress(of: id), now: now) { autoContinue.isOn(forChat: $0.chat, limit: $1) }
         }
         let new = settings.awakePolicy.verdict(on: current, power: power,
-                                               wasPaused: verdict.pause, wakeSet: PowerHelper.isInstalled ? wakeSet : nil, now: now, progress: reducer.progress)
+                                               wasPaused: verdict.pause, wakeSet: wakeSet, now: now, progress: reducer.progress)
         let last = current
         current.removeAll { new.finished.contains($0.id) }
         if current != sessions {
@@ -257,9 +286,23 @@ final class AwakeController {
                                                     exceptions: Set(settings.awakeSaverExceptions.keys), drives: Set(settings.awakeDrives.keys), isDark: isDark) : nil)
         // After the hold, which has to take over from the wake before it is forgotten.
         // Once the helper is gone, so is the wake it had set.
-        if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) } else if wakeSet != nil { hold?.setWake(nil) }
+        if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) } else if self.wakeSet != nil { hold?.setWake(nil) }
         let timer = tellTimeLeft(settings.awakeShowsTime, now: now)
         return [new.nextLook, timer, triggerLook, historyLook].compactMap(\.self).min()
+    }
+
+    /// While every agent counts, switches on those that are at work.
+    func join(_ sessions: inout [AwakeSession], from reducer: SessionReducer, policy: AwakePolicy, wakeSet: Date?, now: Date) {
+        guard let all = sessions.firstIndex(where: { $0.end == .agents }) else { return }
+        for id in reducer.order where sessions[all].skipped?.contains(id) != true && !sessions.contains(where: { $0.id == id }) {
+            guard let agent = reducer.session(id: id), let progress = reducer.progress(of: id) else { continue }
+            var session = AwakeSession(end: .agent(id: id), title: agent.displayTitle, startedAt: now, chat: agent.hostSessionID, hasJoined: true)
+            session.note(progress, now: now) { autoContinue.isOn(forChat: $0.chat, limit: $1) }
+            if policy.counts(session, progress, now: now) { sessions.append(session) }
+        }
+        if sessions[all].hasJoined != true, sessions.contains(where: { session in
+            session.isForAgent && reducer.progress(of: session.id).map { policy.isAtWork(session, $0, wakeSet: wakeSet, now: now) } == true
+        }) { sessions[all].hasJoined = true }
     }
 
     /// What becomes of the display, with what each trigger that holds has to say about it.
@@ -291,6 +334,7 @@ final class AwakeController {
             switch session.end {
             case .agent: titles.append(session.title.isEmpty ? "a session" : session.title)
             case .trigger: triggers.append(session.title.isEmpty ? "a trigger" : session.title)
+            case .agents: titles.append("the next agent to start")
             default: timer = session.end.words
             }
         }
@@ -319,6 +363,7 @@ extension AwakeSession.End {
     var words: String {
         switch self {
         case .agent: "until it finishes"
+        case .agents: "until every agent finishes"
         case .trigger: "while its trigger holds"
         case .date(let date): "until \(date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened))"
         case .never: "until you turn it off"

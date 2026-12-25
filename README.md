@@ -68,7 +68,8 @@ New circles land next to the notch on the left and push the others outward. When
 
 Agent Island can keep your Mac awake **until a chosen session finishes**, and then let it sleep.
 
-- **Turn it on** with the cup button on a card, on the window's Agents page, or in the menu bar menu. Choose as many sessions as you like: the last one to finish lets the Mac sleep.
+- **The quick way:** right-click the menu bar icon, or click it with two fingers. The Mac stays awake until every agent has finished, those that start meanwhile included. If none is working, the first has ten minutes to start. Right-click again to stop. The icon shows two filled circles while the Mac is kept awake, and one while it may sleep. The menu, the Awake page, and a key of your choice have the same switch, and the Awake page is where you change what it starts.
+- **For one session,** turn it on with the cup button on a card, on the window's Agents page, or in the menu bar menu. Choose as many sessions as you like: the last one to finish lets the Mac sleep.
 - **Finished** means the turn has been over for two minutes and nothing is left running in the background. A forgotten dev server stops counting after 30 minutes, and a subagent that has gone silent after an hour. The switch then turns itself off. Nothing says when Codex, or Claude run by a script, has crashed, so three hours of silence end those too.
 - **When Claude needs you,** the Mac waits a while and then sleeps (30 minutes, adjustable), stays awake until you answer, or sleeps right away.
 - **When you hit a usage limit,** the Mac may sleep. If Claude carries on by itself after a limit, the lid helper wakes the Mac three minutes before the reset.
@@ -88,7 +89,7 @@ It also does what a general keep-awake app does:
 
 While the helper holds the Mac awake, macOS also ignores **Sleep** in the Apple menu. Use **Put This Mac to Sleep** in Agent Island's menu instead. The sessions you switched on carry on when you wake the Mac. A timer ends, unless you turn off **Stop when I put this Mac to sleep** on the Awake page.
 
-> The lid helper has only been tested in a dry run so far. Keeping a closed Mac awake, and waking one for a usage limit, are still to be tried on a real Mac.
+> The lid helper has been tried on one MacBook, for a few minutes at a time: staying awake with the lid closed, going to sleep at the end, and waking for a made-up usage limit. A real usage limit, a whole night, and an external display are still to be tried.
 
 **What it asks permission for.** Nothing until you use a feature that needs it:
 
