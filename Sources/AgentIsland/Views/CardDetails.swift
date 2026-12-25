@@ -180,6 +180,7 @@ private struct Timeline: View {
     let items: [ActivityItem]
     let kind: AgentKind
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var isAtEnd = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -201,13 +202,22 @@ private struct Timeline: View {
                 // Stays on the newest row as rows arrive, and as a question squeezes in
                 // above, unless the user has scrolled up to read.
                 .scrollPosition($position)
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height - $0.containerSize.height } action: { _, _ in
-                    if !position.isPositionedByUser { position.scrollTo(edge: .bottom) }
+                .onScrollGeometryChange(for: Reach.self) {
+                    Reach(offset: $0.contentOffset.y, end: max(0, $0.contentSize.height - $0.containerSize.height))
+                } action: { old, new in
+                    if isAtEnd, new.end > old.end { position.scrollTo(edge: .bottom) } else { isAtEnd = new.isAtEnd }
                 }
                 // Older rows fade out under the label rather than being cut in half.
                 .mask { fade(.top, height: 9) }
             }
         }
+    }
+
+    /// How far down the list is, and how far down it goes.
+    private struct Reach: Equatable {
+        var offset: CGFloat
+        var end: CGFloat
+        var isAtEnd: Bool { offset >= end - 2 }
     }
 
     private func row(_ item: ActivityItem) -> some View {

@@ -23,7 +23,7 @@ enum DevTools {
             return true
         }
         if arguments.contains("--render") {
-            Task { await render(to: value(after: "--render") ?? ".", only: value(after: "--only")?.split(separator: ",").map(String.init)) }
+            Task { await render(to: value(after: "--render") ?? ".") }
             return true
         }
         if arguments.contains("--demo") { Task { await demo(model) } }
@@ -187,9 +187,16 @@ enum DevTools {
 
     // MARK: - Render
 
+    /// Whether `--only` names a sheet, or is not there at all.
+    private static func isWanted(_ name: String) -> Bool {
+        let arguments = CommandLine.arguments
+        guard let flag = arguments.firstIndex(of: "--only"), arguments.indices.contains(flag + 1) else { return true }
+        return arguments[flag + 1].split(separator: ",").contains { $0 == name }
+    }
+
     /// `--render <dir> [--only a,b]`: draws every state offscreen into PNG files, or only
     /// the sheets named.
-    private static func render(to directory: String, only: [String]?) async {
+    private static func render(to directory: String) async {
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 662, y: 0, width: 188, height: 32), hasRealNotch: true)
         let start = Date()
@@ -221,7 +228,7 @@ enum DevTools {
                 + ([.turnContext(effort: effort, planMode: false), .taskStarted] + thread).map { codex("x", $0, at: start) }
         }
         func write(_ name: String, columns: Int = 2, _ scenes: @autoclosure () async -> [(String, CGImage?)]) async {
-            guard only?.contains(name) ?? true else { return }
+            guard isWanted(name) else { return }
             let sheet = Sheet(columns: columns, scenes: await scenes())
             let renderer = ImageRenderer(content: sheet)
             renderer.scale = 2
@@ -292,19 +299,6 @@ enum DevTools {
             ("question", await card(details: false, [hook("c", .permissionRequest) { $0.toolSummary = "Bash(git push)" }])),
             ("complete", await card(details: false, [hook("c", .stop)])), ("error", await card(details: false, [hook("c", .stopFailure) { $0.errorText = "Overloaded" }])),
         ])
-        await write("details", columns: 3, [
-            ("a question", await card(details: true, [], ask: .questions(questions)) { $0.activity["claude:c"] = timeline }),
-            ("a plan", await card(details: true, [], ask: .plan(plan)) { $0.activity["claude:c"] = timeline }),
-            ("a short timeline", await card(details: true, [hook("c", .stop)]) { $0.activity["claude:c"] = Array(timeline.prefix(3)) }),
-            ("a long one, and a draft", await card(details: true, []) {
-                $0.activity["claude:c"] = timeline + timeline
-                $0.drafts["claude:c"] = "Now make the landing a bit bouncier"
-            }),
-            ("queued", await card(details: true, []) { $0.queuedMessages["claude:c"] = "Then run the tests" }),
-            ("several questions", await card(details: true, [], ask: .questions(questions + [
-                AgentQuestion(question: "Which checks?", header: "Checks", options: [.init(label: "Lint"), .init(label: "Tests")], multiSelect: true),
-            ])) { $0.picks["claude:c"] = ["Which checks?": ["Tests"]] }),
-        ])
         // Three agents: two of Claude's on the left, and a Codex thread on the right.
         let several = [hook("a", .userPromptSubmit) { $0.effort = .high }, hook("b", .userPromptSubmit) { $0.effort = .max },
                        registry([("a", "Fix the flaky test", .high), ("b", "Smart TV software", .max)]), hook("b", .stopFailure) { $0.errorText = "Overloaded" },
@@ -364,12 +358,26 @@ enum DevTools {
                 if delay > 1 { model.toggleMeter(.context, now: start.addingTimeInterval(4)) }
             })
         })
-        if only?.contains("window") ?? true { await renderWindow(to: directory) }
+        await write("details", columns: 3, [
+            ("a question", await card(details: true, [], ask: .questions(questions)) { $0.activity["claude:c"] = timeline }),
+            ("a plan", await card(details: true, [], ask: .plan(plan)) { $0.activity["claude:c"] = timeline }),
+            ("a short timeline", await card(details: true, [hook("c", .stop)]) { $0.activity["claude:c"] = Array(timeline.prefix(3)) }),
+            ("a long one, and a draft", await card(details: true, []) {
+                $0.activity["claude:c"] = timeline + timeline
+                $0.drafts["claude:c"] = "Now make the landing a bit bouncier"
+            }),
+            ("queued", await card(details: true, []) { $0.queuedMessages["claude:c"] = "Then run the tests" }),
+            ("several questions", await card(details: true, [], ask: .questions(questions + [
+                AgentQuestion(question: "Which checks?", header: "Checks", options: [.init(label: "Lint"), .init(label: "Tests")], multiSelect: true),
+            ])) { $0.picks["claude:c"] = ["Which checks?": ["Tests"]] }),
+        ])
+        await renderWindow(to: directory)
         NSApp.terminate(nil)
     }
 
     /// Each page of the main window, with sessions in every kind of state.
     private static func renderWindow(to directory: String) async {
+        guard isWanted("window") else { return }
         let model = AppEnvironment.shared.model
         model.handle([
             hook("c", .userPromptSubmit), registry([("c", "Drag circles between sides", .ultra), ("d", "Fix the flaky test", .low)]),

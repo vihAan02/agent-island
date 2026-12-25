@@ -18,12 +18,13 @@ enum GitDiffStat {
     private static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
     /// Nil when the folder is not in a git repository, or git is not available.
-    static func compute(in directory: String, timeout: TimeInterval = 2) -> DiffStat? {
-        guard !directory.isEmpty, let git = gitExecutable else { return nil }
+    static func compute(in directory: String, timeout: TimeInterval = 2, git: String? = gitExecutable) -> DiffStat? {
+        guard !directory.isEmpty, let git else { return nil }
 
-        guard let numstat = ["HEAD", emptyTree].lazy.compactMap({
-            run(git, ["diff", $0, "--numstat", "--no-ext-diff", "--no-textconv"], in: directory, timeout: timeout)
-        }).first else { return nil }
+        func changes(since commit: String) -> String? {
+            run(git, ["diff", commit, "--numstat", "--no-ext-diff", "--no-textconv"], in: directory, timeout: timeout)
+        }
+        guard let numstat = changes(since: "HEAD") ?? changes(since: emptyTree) else { return nil }
         var stat = parse(numstat: numstat)
 
         if let output = run(git, ["ls-files", "--others", "--exclude-standard", "-z"], in: directory, timeout: timeout) {
@@ -67,7 +68,7 @@ enum GitDiffStat {
 
     /// A real git binary. `/usr/bin/git` is only a shim, and without developer tools
     /// installed it pops up an installer dialog, so it is used only when they are.
-    private static let gitExecutable: String? = {
+    static let gitExecutable: String? = {
         let manager = FileManager.default
         let candidates = [
             "/opt/homebrew/bin/git",

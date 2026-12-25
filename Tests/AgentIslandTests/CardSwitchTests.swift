@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import AgentIsland
@@ -117,6 +118,99 @@ struct CardSwitchTests {
         #expect(model.expandedID == nil && !model.detailsOpen, "the same circle again closes it")
         try click("a", in: model, at: 12)
         #expect(!model.detailsOpen, "and the next one opens folded")
+    }
+
+    /// An island where circles tuck away five seconds after their news, and which looks again
+    /// only when it said it would.
+    private func tuckingIsland(_ body: @MainActor (IslandModel, @MainActor (Double) -> Void) throws -> Void) throws {
+        let suite = "test.agentisland.tuck", defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = IslandSettings(defaults: defaults)
+        (settings.visibility, settings.tuckAfter) = (.popThenTuck, 5)
+        let model = try island(settings)
+        try body(model) { end in
+            while let next = model.nextLook, next < at(end) { model.rebuild(now: next + 0.01) }
+        }
+    }
+
+    @Test("The others close up around a circle that has tucked itself away")
+    func closesUp() throws {
+        try tuckingIsland { model, wait in
+            model.handle([.hook(HookEvent(kind: .claude, name: .permissionRequest, sessionID: "a"))], now: at(1))
+            @MainActor func rank() -> Int? { model.bubbles.first { $0.id == "claude:a" }?.rank }
+            #expect(rank() == 1, "b is between it and the notch")
+            wait(20)
+            #expect(model.bubbles.first { $0.id == "claude:b" }?.motion.isOut == false)
+            #expect(rank() == 0)
+        }
+    }
+
+    @Test("A circle that was only out for its card goes in once that closes")
+    func tucksAfterCard() throws {
+        try tuckingIsland { model, wait in
+            model.expand("claude:b", now: at(1))
+            @MainActor func isOut() -> Bool? { model.bubbles.first { $0.id == "claude:b" }?.motion.isOut }
+            wait(20)
+            #expect(isOut() == true)
+            model.expand(nil, now: at(20))
+            wait(30)
+            #expect(isOut() == false)
+        }
+    }
+
+    @Test("Opening the chat closes its card")
+    func opensChat() throws {
+        let model = try island()
+        var opened: [String] = []
+        model.opener = { opened.append($0.id) }
+        try click("a", in: model, at: 3)
+        model.open(id: "claude:a")
+        #expect(opened == ["claude:a"])
+        #expect(model.expandedID == nil)
+    }
+
+    @Test("The activity list stays on the newest row, except while the user reads further up")
+    func followsActivity() throws {
+        let model = try island(), id = "claude:a", session = try #require(model.sessionOnCard(id))
+        func say(_ count: Int) { model.activity[id, default: []] += (0..<count).map { ActivityItem(kind: .tool, text: "Bash(\($0))") } }
+        say(40)
+        let window = NSWindow(contentRect: CGRect(x: -4000, y: 200, width: 320, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: CardDetails(model: model, session: session))
+        func find(_ view: NSView) -> NSScrollView? { view as? NSScrollView ?? view.subviews.lazy.compactMap(find).first }
+        func wait(_ seconds: Double = 0.25) {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+        wait()
+        let list = try #require(window.contentView.flatMap(find))
+        func left() -> CGFloat { (list.documentView?.frame.height ?? 0) - list.documentVisibleRect.maxY }
+        /// What a swipe comes down to. macOS plays a real one only on a screen that is on.
+        func swipe(to y: CGFloat) {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+            list.contentView.scroll(to: CGPoint(x: 0, y: y))
+            list.reflectScrolledClipView(list.contentView)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: list)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+            wait()
+        }
+        #expect(abs(left()) < 3)
+        say(3)
+        wait()
+        #expect(abs(left()) < 3, "new rows come into view")
+        swipe(to: 200)
+        let up = left()
+        #expect(up > 60)
+        say(3)
+        wait()
+        #expect(left() > up + 20, "nothing moves under somebody who is reading: \(left()), \(up)")
+        swipe(to: (list.documentView?.frame.height ?? 0) - list.documentVisibleRect.height)
+        #expect(abs(left()) < 3)
+        say(3)
+        wait()
+        #expect(abs(left()) < 3, "back at the end, it follows again: \(left())")
     }
 
     @Test("The notch reaches down with the card, beside it, and goes back up with it")

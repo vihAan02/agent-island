@@ -45,11 +45,16 @@ struct SessionReducer: Sendable {
         var isHooked = false
         /// The Claude registry listed it last time.
         var isRegistered = false
+        /// The registry has just left it out, and its circle is on its way in. A session that
+        /// was only missed for a moment comes back once it is listed again.
+        var isMissed = false
         /// The last registry status acted on. An entry is read again whenever any
         /// session changes, and only news counts.
         var registryStatus: String?
-        /// The effort came from a turn rather than from how the process was launched.
-        var hasLiveEffort = false
+        /// When the effort was last heard of. Nothing older than that has a say in it.
+        var effortAt = Date.distantPast
+        /// When the user last sent it a message.
+        var promptedAt = Date.distantPast
         var requests: [Request] = []
         /// When Claude's registry went from waiting back to busy. What was asked before then
         /// has its answer, though no hook says so until an approved command ends.
@@ -244,7 +249,7 @@ struct SessionReducer: Sendable {
             if let path = hook.transcriptPath { record.session.transcriptPath = path }
             if let effort = hook.effort {
                 record.session.setEffort(effort)
-                record.hasLiveEffort = true
+                record.effortAt = now
             }
             if let size = hook.contextSize {
                 record.contextSize = size
@@ -261,6 +266,7 @@ struct SessionReducer: Sendable {
             break
 
         case .userPromptSubmit, .userPromptExpansion:
+            record.promptedAt = now
             record.wake(at: now)
             record.resume(at: now)
             if let name = hook.commandName {
@@ -325,7 +331,7 @@ struct SessionReducer: Sendable {
 
         case .notification:
             switch hook.notificationType {
-            case "permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input":
+            case "permission_prompt", "worker_permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input":
                 // The question itself usually got here first, and says more.
                 if record.requests.isEmpty { record.ask(Request(detail: hook.message), at: now) }
             case "elicitation_complete", "elicitation_response":
@@ -360,11 +366,13 @@ struct SessionReducer: Sendable {
     /// The agent has got past whatever it was waiting on: a tool ran, or was denied.
     private func movedOn(_ record: inout Record, _ hook: HookEvent, now: Date) {
         record.settle(at: now) { request in
+            if let finished = hook.finishedAgent, request.agentID == finished { return true }
             guard let call = request.call else { return true }
             guard request.agentID == hook.agentID, call != Self.elicitation else { return false }
             // Calls run side by side, so only the very call that asked settles it. A
-            // subagent's refusals are not reported, so its next call has to do.
-            return hook.agentID != nil || hook.toolSummary == nil || hook.toolSummary == call || hook.name == .preToolUse
+            // subagent's refusals are not reported, so its next call has to do, or its end.
+            return hook.agentID != nil || hook.toolSummary == nil || hook.toolSummary == call || hook.batched.contains(call)
+                || hook.name == .preToolUse
         }
         guard hook.agentID == nil, record.flash == nil else { return }
         // Work after an error, or well after a turn ended, is a turn that began without
@@ -396,9 +404,9 @@ struct SessionReducer: Sendable {
         // Anything the registry listed and has now dropped is gone: the process exited.
         // Sessions it never listed, such as headless runs known only from hooks, end
         // with their own SessionEnd or go stale.
-        for id in order where records[id]?.isRegistered == true && !ids.contains(id) { retire(id) }
+        for id in order where records[id]?.isRegistered == true && !ids.contains(id) { unlist(id) }
         // A crash leaves its file behind, and the chat may be open in a new process since.
-        for id in entries.filter({ !$0.isAlive }).map({ Self.claudeID($0.sessionID) }) where !ids.contains(id) { retire(id) }
+        for id in entries.filter({ !$0.isAlive }).map({ Self.claudeID($0.sessionID) }) where !ids.contains(id) { unlist(id) }
 
         for entry in live {
             let id = Self.claudeID(entry.sessionID)
@@ -408,11 +416,14 @@ struct SessionReducer: Sendable {
             if let host = entry.hostSessionID { record.session.hostSessionID = host }
             if !record.isHooked { record.session.setCwd(entry.cwd) }
             if let name = entry.name, !name.isEmpty { record.session.title = name }
-            // The launch arguments are the oldest word on the effort. They are the only
-            // word on ultracode, though, which turns report as plain xhigh.
-            if !record.isRegistered, let effort = entry.effort,
-               !record.hasLiveEffort || (effort == .ultra && record.session.effort == .xhigh) {
-                record.session.setEffort(effort)
+            if record.isMissed { (record.isMissed, record.session.isRetiring) = (false, false) }
+            // The launch arguments are the oldest word on the effort, of this run at least. They
+            // are the only word on ultracode, though, which turns report as plain xhigh.
+            if !record.isRegistered, let effort = entry.effort {
+                if record.effortAt <= entry.startedAt ?? .distantPast || (effort == .ultra && record.session.effort == .xhigh) {
+                    record.session.setEffort(effort)
+                }
+                record.effortAt = max(record.effortAt, entry.startedAt ?? entry.statusUpdatedAt ?? .distantPast)
             }
             record.isRegistered = true
 
@@ -432,6 +443,7 @@ struct SessionReducer: Sendable {
 
     private func applyRegistryStatus(_ entry: ClaudeRegistryEntry, to record: inout Record, now: Date) {
         let at = entry.statusUpdatedAt ?? now, wasHidden = record.dismissedAt != nil
+        if let prompted = entry.promptedAt { record.promptedAt = max(record.promptedAt, prompted) }
         if let prompted = entry.promptedAt ?? (entry.status == "busy" ? at : nil), wasHidden {
             record.wake(at: prompted)
         }
@@ -471,8 +483,9 @@ struct SessionReducer: Sendable {
             // The timeline is the app's to keep; it changes nothing about the session.
             return
         case .effort(let tier):
+            guard at >= record.effortAt else { return }
             record.session.setEffort(tier)
-            record.hasLiveEffort = true
+            record.effortAt = at
         case .permissionMode(let mode):
             record.session.permissionMode = mode
             record.setMode(plan: mode == "plan", at: at)
@@ -487,8 +500,9 @@ struct SessionReducer: Sendable {
             // No hook says that the user turned a call down in Claude itself.
             if isNews, rejected || !record.isHooked { record.settle(at: at) { $0.agentID == nil } }
         case .interrupted:
-            // Claude can go idle in the registry a moment before it writes this down.
-            if at > record.session.statusChangedAt.addingTimeInterval(-2), record.session.status != .waiting {
+            // Claude can go idle in the registry a moment before it writes this down. The next
+            // message can be on its way by then too, and that one was not interrupted.
+            if at > record.session.statusChangedAt.addingTimeInterval(-2), at > record.promptedAt, record.session.status != .waiting {
                 record.finish(.idle, at: at)
             }
         case .apiError(let text):
@@ -677,6 +691,14 @@ struct SessionReducer: Sendable {
         let id = record.session.id
         if records[id] == nil { order.append(id) }
         records[id] = record
+    }
+
+    /// The registry has dropped a session, for good as far as anyone can tell.
+    private mutating func unlist(_ id: String) {
+        let isHidden = records[id]?.dismissedAt != nil
+        retire(id)
+        records[id]?.isRegistered = false
+        records[id]?.isMissed = !isHidden
     }
 
     /// The session is gone for good, hidden or not.

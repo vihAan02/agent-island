@@ -58,7 +58,9 @@ final class ClaudeWatcher: @unchecked Sendable {
     private func scan() {
         // The user can change a model's window at any time, though hardly ever does.
         if Date().timeIntervalSince(modelsReadAt) > 60 { (models, modelsReadAt) = (ClaudeModels.read(), Date()) }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: list)) ?? []
+        // A list that cannot be read right now says nothing about who has gone. Until it can,
+        // only a process that has ended does.
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: list)) ?? Array(files.keys)
         var current: [String: ClaudeRegistryEntry] = [:]
         // The `<pid>.<hash>.key` files next to them hold peer tokens.
         for name in names where name.hasSuffix(".json") {
@@ -76,6 +78,9 @@ final class ClaudeWatcher: @unchecked Sendable {
         let alive = Set(entries.filter(\.isAlive).map(\.pid))
         for pid in processes.keys where !alive.contains(pid) { processes.removeValue(forKey: pid)?.exit.cancel() }
         if entries != reported {
+            // One that never had a circle has nobody else to say that it is over.
+            let left = Set(entries.filter(\.isAlive).map(\.sessionID))
+            for entry in reported where !left.contains(entry.sessionID) { forget(entry.sessionID) }
             reported = entries
             emit([.claudeRegistry(entries)])
         }
@@ -97,9 +102,15 @@ final class ClaudeWatcher: @unchecked Sendable {
         return process
     }
 
-    /// Follows a transcript a hook named, which can also be one that has moved.
-    func hookNamed(_ path: String, session: String) {
-        queue.async { [weak self] in self?.follow(session, at: path) }
+    /// Follows the transcript a hook names, which can also be one that has moved, until
+    /// the hook that says the session is over.
+    func heard(_ hook: HookEvent) {
+        guard hook.kind == .claude, hook.agentID == nil else { return }
+        if hook.name == .sessionEnd {
+            ended(session: hook.sessionID)
+        } else if let path = hook.transcriptPath {
+            queue.async { [weak self] in self?.follow(hook.sessionID, at: path) }
+        }
     }
 
     /// Stops following a session that has gone.
