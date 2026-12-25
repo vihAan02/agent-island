@@ -21,6 +21,8 @@ final class Triggers {
     @ObservationIgnored private var folders: FolderWatch?
     @ObservationIgnored private var scripts: ScriptRunner?
     @ObservationIgnored private var signals = Signals()
+    @ObservationIgnored private var speed = NetworkSpeed()
+    @ObservationIgnored private var connections: ConnectionReader?
     /// Called when a reading that was being waited for is in.
     @ObservationIgnored var onChange: @MainActor @Sendable () -> Void = {}
     private static let storageKey = "awakeTriggers", focusKey = "awakeFocusIsOn"
@@ -66,7 +68,7 @@ final class Triggers {
         guard !conditions.isEmpty else {
             if !met.isEmpty { met = [] }
             if !heldBack.isEmpty { heldBack = [] }
-            (folders, scripts) = (nil, nil)
+            (folders, scripts, connections) = (nil, nil, nil)
             return nil
         }
         let sensors = Set(conditions.compactMap(\.sensor))
@@ -109,6 +111,20 @@ final class Triggers {
             case .bluetooth: surroundings.bluetooth = Devices.bluetooth()?.connected
             case .audioOutput: surroundings.audioOutput = Devices.audioOutput()?.id
             case .drives: surroundings.drives = Set(Devices.drives().map(\.id))
+            case .wifi: surroundings.wifi = Network.wifi()
+            case .addresses:
+                let interfaces = Network.interfaces()
+                (surroundings.addresses, surroundings.hasVPN) = (interfaces.map(\.address), Network.hasVPN(interfaces))
+            case .nameServers: surroundings.nameServers = Network.nameServers()
+            case .traffic: surroundings.traffic = speed.read(at: now)
+            case .connections:
+                let reader = connections ?? ConnectionReader { [weak self] in
+                    self?.last = nil
+                    self?.onChange()
+                }
+                connections = reader
+                surroundings.connections = reader.connections(now: now)
+            case .logins: surroundings.hasRemoteLogin = Network.hasRemoteLogin()
             case .program(let name): surroundings.programs[name] = AwakeEnds.isRunning(process: name)
             case .folder(let path): surroundings.folders[path] = folders?.lastChange(in: path)
             case .script(let path, let seconds): surroundings.scripts[path] = scripts?.answer(of: path, every: Double(seconds), now: now)

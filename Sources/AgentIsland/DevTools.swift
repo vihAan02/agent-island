@@ -404,6 +404,7 @@ enum DevTools {
             ("editor", [Condition.Kind.schedule(days: Set(2...6), from: 9 * 60, to: 17 * 60), .battery(.atLeast, percent: 50), .meeting]),
             ("editor-apps", [.app(id: "com.apple.FinalCut", name: "Final Cut Pro"), .folder(path: "/Movies/Renders", minutes: 5), .signal(name: "build", minutes: 5)]),
             ("editor-devices", [.usb(Device(id: "a", name: "Studio Interface")), .bluetooth(Device(id: "", name: "")), .audioOutput(Device(id: "a", name: "Living Room")), .drive(Device(id: "a", name: "Backup"))]),
+            ("editor-network", [.wifi(name: "Home"), .address("192.168.1."), .traffic(.atLeast, kilobytes: 500), .port(443, isLocal: false), .vpn]),
         ] {
             let trigger = AwakeTrigger(name: "Work", rule: Rule(match: .any, conditions: conditions.map { Condition(kind: $0) }))
             let editor = NSWindow(contentViewController: NSHostingController(rootView: TriggerEditor(trigger: trigger, isNew: true) { _ in } remove: {}))
