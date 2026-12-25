@@ -35,10 +35,9 @@ final class AwakeController {
     /// Brings back the sessions switched on when the app last ran. `onChange` is called when
     /// the battery, the heat, the lid, or a wake from sleep calls for another look.
     func start(settings: IslandSettings, onChange: @escaping @MainActor @Sendable () -> Void) {
-        sessions = Self.restored(SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey)), early: sessions, now: Date())
+        sessions = Self.restored(SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey)), early: sessions,
+                                 launch: settings.awakeAtLaunch.end(from: Date()), now: Date())
         history.open(IslandPaths.awakeHistory)
-        // One still going from last time stays.
-        if let end = settings.awakeAtLaunch.end(from: Date()), !isOn(AwakeSession(end: end, startedAt: Date()).id) { turnOn(end) }
         self.onChange = onChange
         limits = PowerLimits(onChange: onChange)
         triggers.onChange = onChange
@@ -78,14 +77,21 @@ final class AwakeController {
     }
 
     /// What was saved and still counts, with what has been switched on since the app was
-    /// opened. A shortcut that opens it can be quicker than `start`.
-    nonisolated static func restored(_ saved: [AwakeSession], early: [AwakeSession], now: Date) -> [AwakeSession] {
+    /// opened, and what is to start with it. A shortcut that opens it can be quicker than `start`.
+    nonisolated static func restored(_ saved: [AwakeSession], early: [AwakeSession], launch: AwakeSession.End? = nil, now: Date) -> [AwakeSession] {
         var sessions = saved.filter { session in
             if case .date(let date) = session.end, date <= now { return false }
             return !early.contains { $0.id == session.id }
         } + early
         // Its chat gets time to be found again.
         for index in sessions.indices { sessions[index].goneSince = nil }
+        // A timer still going from last time stays. Waiting for the agents starts afresh, with
+        // time for the first of them to start.
+        if let launch {
+            let new = AwakeSession(end: launch, startedAt: now)
+            if launch == .agents { sessions.removeAll { $0.id == new.id } }
+            if !sessions.contains(where: { $0.id == new.id }) { sessions.append(new) }
+        }
         return sessions
     }
 
@@ -135,6 +141,16 @@ final class AwakeController {
 
     func isOn(_ id: AwakeSession.ID) -> Bool { sessions.contains { $0.id == id } }
 
+    /// What the one switch shows, and what the icon does: on while the Mac is held. Also while
+    /// only the battery or the heat stands in the way, since switching it on would not help.
+    var isSwitchedOn: Bool { verdict.isHolding || verdict.pause != nil && !sessions.isEmpty }
+
+    /// Gives the user as long to answer as if those that wait had been switched on just now.
+    func waitAgain(now: Date = Date()) {
+        for index in sessions.indices where verdict.resting.contains(sessions[index].id) && sessions[index].limit == nil { sessions[index].startedAt = now }
+        save()
+    }
+
     /// The one that is not for an agent.
     var timer: AwakeSession? { sessions.first { $0.id == "timer" } }
 
@@ -165,6 +181,8 @@ final class AwakeController {
             }
         }
         sessions.removeAll { $0.id == id }
+        // Without the last of them there is nothing left to wait for.
+        if !sessions.contains(where: \.isForAgent) { sessions.removeAll { $0.end == .agents && $0.hasJoined == true } }
         save()
     }
 
@@ -279,9 +297,11 @@ final class AwakeController {
             guard let agent = reducer.session(id: id), let progress = reducer.progress(of: id) else { continue }
             var session = AwakeSession(end: .agent(id: id), title: agent.displayTitle, startedAt: now, chat: agent.hostSessionID, hasJoined: true)
             session.note(progress, now: now) { autoContinue.isOn(forChat: $0.chat, limit: $1) }
-            if policy.isAtWork(session, progress, now: now) { sessions.append(session) }
+            if policy.counts(session, progress, now: now) { sessions.append(session) }
         }
-        if sessions[all].hasJoined != true, sessions.contains(where: \.isForAgent) { sessions[all].hasJoined = true }
+        if sessions[all].hasJoined != true, sessions.contains(where: { session in
+            session.isForAgent && reducer.progress(of: session.id).map { policy.isAtWork(session, $0, now: now) } == true
+        }) { sessions[all].hasJoined = true }
     }
 
     /// What becomes of the display, with what each trigger that holds has to say about it.

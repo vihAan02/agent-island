@@ -37,7 +37,7 @@ struct AwakeMenu: View {
         let awake = model.awake
 
         Text(awake.summary)
-        Toggle("Keep This Mac Awake", isOn: Binding { !awake.sessions.isEmpty } set: { model.switchAwake($0) })
+        Toggle("Keep This Mac Awake", isOn: Binding { awake.isSwitchedOn } set: { model.switchAwake($0) })
         if awake.verdict.isHolding, settings.awakeWithLidClosed, helper.state == .notInstalled {
             Button("Keep the Lid Open, or Set Up the Lid Helper\u{2026}") { MainWindowController.shared.show(.awake) }
         }

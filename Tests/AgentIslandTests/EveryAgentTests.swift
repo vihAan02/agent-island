@@ -82,6 +82,98 @@ struct EveryAgentTests {
         #expect(holds(41))
     }
 
+    private func ask(_ minute: Double, _ session: String) { at(minute, session, .permissionRequest) { ($0.toolName, $0.toolSummary) = ("Bash", "Bash(make)") } }
+    private func answer(_ minute: Double, _ session: String) { at(minute, session, .postToolUse) { ($0.toolName, $0.toolSummary) = ("Bash", "Bash(make)") } }
+
+    @Test("Counts an agent that was already waiting for the user", arguments: [AwakePolicy.WhenNeeded.wait, .sleep])
+    func alreadyWaiting(_ choice: AwakePolicy.WhenNeeded) {
+        model.settings.awakeWhenNeeded = choice
+        defer { model.settings.awakeWhenNeeded = .wait }
+        at(0, "a", .userPromptSubmit)
+        ask(1, "a")
+        turnOn(41)
+        #expect(holds(41) && model.awake.isOn(id("a")))
+        #expect(holds(50.9) && holds(60) == (choice == .wait), "as long as chosen, and ten minutes at least")
+        #expect(!holds(75) && model.awake.isOn("agents"))
+        answer(80, "a")
+        #expect(holds(81) && holds(120))
+        at(121, "a", .stop)
+        #expect(!holds(123.1) && model.awake.sessions.isEmpty)
+    }
+
+    @Test("One that asks right after goes by what the user chose, not by the ten minutes")
+    func asksSoon() {
+        model.settings.awakeWhenNeeded = .sleep
+        defer { model.settings.awakeWhenNeeded = .wait }
+        at(0, "a", .userPromptSubmit)
+        turnOn(0)
+        #expect(holds(0.5))
+        ask(1, "a")
+        #expect(!holds(3.5) && model.awake.isOn("agents"))
+    }
+
+    @Test("Counts one that a usage limit has stopped, until some time after the reset")
+    func limits() {
+        let policy = AwakePolicy(), now = Self.start
+        var session = AwakeSession(end: .agent(id: "a"), startedAt: now)
+        var progress = SessionProgress(stage: .over, since: now - 7200, lastWork: now - 7200)
+        #expect(!policy.counts(session, progress, now: now))
+        session.limit = UsageLimit(kind: "five_hour", resetsAt: now + 3600, hitAt: now - 7200)
+        #expect(policy.counts(session, progress, now: now) && !policy.counts(session, progress, now: now + 3600 + 3 * 3600))
+        // Found by an app that has only just started, and seen to do nothing.
+        progress = SessionProgress(stage: .over, since: now, lastWork: .distantPast, isNews: false)
+        #expect(!policy.counts(AwakeSession(end: .agent(id: "a"), startedAt: now), progress, now: now))
+    }
+
+    @Test("Next to one chosen by hand that waits, the first agent still has ten minutes")
+    func besideOneThatWaits() {
+        at(0, "a", .userPromptSubmit)
+        ask(1, "a")
+        model.awake.turnOn(.agent(id: id("a")), now: Self.start)
+        #expect(!holds(40))
+        turnOn(40)
+        #expect(holds(40) && holds(49.9) && model.awake.summary == "Awake for the next agent to start")
+        #expect(!holds(50.1) && model.awake.isOn("agents"))
+    }
+
+    @Test("The switch does what the icon shows: it is off while an agent only waits, and switching it on holds again")
+    func switchWhileWaiting() {
+        let now = Date()
+        func send(_ ago: Double, _ name: HookEvent.Name) {
+            var hook = HookEvent(kind: .claude, name: name, sessionID: "a", cwd: "/tmp")
+            if name == .permissionRequest { hook.toolSummary = "Bash(make)" }
+            model.handle([.hook(hook)], now: now - ago * 60)
+        }
+        send(60, .userPromptSubmit)
+        model.awake.turnOn(.agents, now: now - 3600)
+        send(59, .permissionRequest)
+        model.rebuild(now: now)
+        #expect(!model.awake.verdict.isHolding && !model.awake.isSwitchedOn && !model.awake.sessions.isEmpty)
+        model.switchAwake()
+        #expect(model.awake.verdict.isHolding && model.awake.isSwitchedOn && model.awake.isOn(id("a")))
+        model.rebuild(now: now + 29 * 60)
+        #expect(model.awake.verdict.isHolding, "the user has as long as ever to answer")
+        model.switchAwake()
+        #expect(model.awake.sessions.isEmpty && !model.awake.isSwitchedOn)
+    }
+
+    @Test("Switching off the last one by hand ends it for all, by hand")
+    func lastByHand() {
+        at(0, "a", .userPromptSubmit)
+        turnOn(0)
+        #expect(holds(1))
+        model.awake.turnOff(id("a"))
+        #expect(model.awake.sessions.isEmpty && !holds(2))
+    }
+
+    @Test("Starting with the app starts afresh, whatever was left from last time, and leaves a timer alone")
+    func atLaunch() {
+        let now = Self.start, old = AwakeSession(end: .agents, startedAt: now - 40000, hasJoined: true), timer = AwakeSession(end: .date(now + 60), startedAt: now - 60)
+        #expect(AwakeController.restored([old, timer], early: [], launch: .agents, now: now) == [timer, AwakeSession(end: .agents, startedAt: now)])
+        #expect(AwakeController.restored([old, timer], early: [], launch: .never, now: now) == [old, timer])
+        #expect(AwakeController.restored([], early: [], launch: .never, now: now) == [AwakeSession(end: .never, startedAt: now)])
+    }
+
     @Test("Says what ended it")
     func words() {
         func ending(_ sessions: [AwakeSession]) -> String {

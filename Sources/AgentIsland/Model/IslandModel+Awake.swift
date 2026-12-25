@@ -100,11 +100,13 @@ extension IslandModel {
         }
     }
 
-    /// The one switch for all of it. Off ends whatever is on.
-    func switchAwake() { switchAwake(awake.sessions.isEmpty) }
+    /// The one switch for all of it. Off ends whatever is on. On leaves alone what is already
+    /// waiting, for an answer or for a limit to reset.
+    func switchAwake() { switchAwake(!awake.isSwitchedOn) }
 
     func switchAwake(_ on: Bool) {
         guard on else { return letSleep() }
+        awake.waitAgain()
         keepAwake(settings.awakeSwitch.end(from: Date()) ?? .agents)
     }
 

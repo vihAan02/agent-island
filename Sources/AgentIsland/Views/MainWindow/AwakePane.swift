@@ -15,7 +15,7 @@ struct AwakePane: View {
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: Binding { !model.awake.sessions.isEmpty } set: { model.switchAwake($0) }) {
+                Toggle(isOn: Binding { model.awake.isSwitchedOn } set: { model.switchAwake($0) }) {
                     Label(model.awake.summary, systemImage: model.awake.verdict.isHolding ? "cup.and.saucer.fill" : "moon.zzz")
                 }
                 Picker("Switching it on", selection: $settings.awakeSwitch) {
