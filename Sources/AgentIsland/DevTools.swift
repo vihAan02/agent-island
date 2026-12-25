@@ -409,6 +409,9 @@ enum DevTools {
         defer { (model.settings.awakeWithDisplayOn, model.settings.awakeSaverAfter, model.settings.awakeSaverExceptions) = own }
         (model.settings.awakeWithDisplayOn, model.settings.awakeSaverAfter) = (true, 600)
         model.settings.awakeSaverExceptions = ["com.apple.QuickTimePlayerX": "QuickTime Player"]
+        let ownAway = (model.settings.awakeLockAfter, model.settings.awakeMoveEvery, model.settings.awakeDrives)
+        defer { (model.settings.awakeLockAfter, model.settings.awakeMoveEvery, model.settings.awakeDrives) = ownAway }
+        (model.settings.awakeLockAfter, model.settings.awakeMoveEvery, model.settings.awakeDrives) = (600, 240, ["a": "Backup"])
         SleepBlockers.sample = [.init(id: 1, name: "Music", reasons: ["Playing"]), .init(id: 2, name: "backupd", reasons: ["Backing up"])]
         let menu = NSHostingMenu(rootView: IslandMenu(model: model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper))
         try? outline(menu).write(toFile: "\(directory)/menu.txt", atomically: true, encoding: .utf8)

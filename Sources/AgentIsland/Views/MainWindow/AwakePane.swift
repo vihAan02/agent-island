@@ -10,6 +10,7 @@ struct AwakePane: View {
     @State private var blockers: [SleepBlockers.Blocker] = []
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
+    @State private var mayMoveMouse = Idle.mayMoveMouse
 
     var body: some View {
         Form {
@@ -66,6 +67,8 @@ struct AwakePane: View {
 
             displaySection
 
+            awaySection
+
             Section {
                 script("When it starts", $settings.awakeStartScript)
                 script("When it ends", $settings.awakeEndScript)
@@ -105,6 +108,56 @@ struct AwakePane: View {
         }
     }
 
+    private var awaySection: some View {
+        Section {
+            Picker("Lock the screen", selection: $settings.awakeLockAfter) {
+                Text("Never").tag(0.0)
+                ForEach([1, 2, 5, 10, 20, 30, 60], id: \.self) { Text("After \($0) min").tag(Double($0) * 60) }
+            }
+            if settings.awakeLockAfter > 0 || settings.awakeWithDisplayOn && settings.awakeSaverAfter > 0 {
+                removable(settings.awakeSaverExceptions, title: { "Not while \($0) is in front" }) { settings.awakeSaverExceptions[$0] = nil }
+                Menu("Add an App to Leave Alone") {
+                    ForEach(RunningApps.all.filter { settings.awakeSaverExceptions[$0.id] == nil }) { app in
+                        Button(app.name) { settings.awakeSaverExceptions[app.id] = app.name }
+                    }
+                }
+                .fixedSize()
+            }
+            Picker("Move the mouse a little", selection: $settings.awakeMoveEvery) {
+                Text("Never").tag(0.0)
+                ForEach([1, 2, 4, 9], id: \.self) { Text("Every \($0) min").tag(Double($0) * 60) }
+            }
+            if settings.awakeMoveEvery > 0, !mayMoveMouse {
+                HStack {
+                    Text("macOS calls this Accessibility, and has to allow it.").font(.callout).foregroundStyle(.secondary)
+                    Button("Allow\u{2026}") { Idle.askToMoveMouse() }
+                }
+            }
+            removable(settings.awakeDrives, title: { "Keep \($0) from sleeping" }) { settings.awakeDrives[$0] = nil }
+            Menu("Keep a Drive from Sleeping") {
+                let others = Devices.drives().filter { settings.awakeDrives[$0.id] == nil }
+                if others.isEmpty { Text("No other drives") }
+                ForEach(others) { drive in Button(drive.name) { settings.awakeDrives[drive.id] = drive.name } }
+            }
+            .fixedSize()
+        } header: {
+            Text("While you are away")
+        } footer: {
+            Text("Only while this Mac is being kept awake. The apps you leave alone get neither the screen saver nor a locked screen. A drive is kept going by writing a hidden file to it twice a minute, and deleting it again.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in mayMoveMouse = Idle.mayMoveMouse }
+    }
+
+    private func removable(_ things: [String: String], title: @escaping (String) -> String, remove: @escaping (String) -> Void) -> some View {
+        ForEach(things.sorted { $0.value < $1.value }, id: \.key) { thing in
+            LabeledContent(title(thing.value)) {
+                Button("Remove", systemImage: "minus.circle") { remove(thing.key) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+            }
+        }
+    }
+
     private func script(_ title: String, _ path: Binding<String>) -> some View {
         LabeledContent(title) {
             HStack {
@@ -123,21 +176,6 @@ struct AwakePane: View {
                 Picker("Screen saver", selection: $settings.awakeSaverAfter) {
                     Text("Never").tag(0.0)
                     ForEach([1, 2, 5, 10, 20, 30, 60], id: \.self) { Text("After \($0) min").tag(Double($0) * 60) }
-                }
-                if settings.awakeSaverAfter > 0 {
-                    ForEach(settings.awakeSaverExceptions.sorted { $0.value < $1.value }, id: \.key) { app in
-                        LabeledContent("Not while \(app.value) is in front") {
-                            Button("Remove", systemImage: "minus.circle") { settings.awakeSaverExceptions[app.key] = nil }
-                                .labelStyle(.iconOnly)
-                                .buttonStyle(.borderless)
-                        }
-                    }
-                    Menu("Add an App to Leave Alone") {
-                        ForEach(RunningApps.all.filter { settings.awakeSaverExceptions[$0.id] == nil }) { app in
-                            Button(app.name) { settings.awakeSaverExceptions[app.id] = app.name }
-                        }
-                    }
-                    .fixedSize()
                 }
             }
             Toggle("Turn the built-in display off when the lid closes", isOn: $settings.awakeDarkensLid)

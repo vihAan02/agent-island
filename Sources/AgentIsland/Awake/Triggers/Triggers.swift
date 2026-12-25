@@ -118,7 +118,7 @@ final class Triggers {
             switch sensor {
             case .calendar: surroundings.isInMeeting = meetings.isInMeeting(at: now)
             case .displays: (surroundings.displays, surroundings.isMirroring) = Displays.read().map { ($0.count, $0.isMirroring) } ?? (nil, nil)
-            case .idle: surroundings.idle = ScreenCare.idleTime
+            case .idle: surroundings.idle = Idle.time
             case .cpu: surroundings.cpu = load.read(at: now)
             case .capture: (surroundings.isPlayingSound, surroundings.isCapturing) = (Capture.isPlayingSound(), Capture.isCapturing())
             case .focus: surroundings.isFocused = defaults.bool(forKey: Self.focusKey)

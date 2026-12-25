@@ -62,13 +62,18 @@ enum Devices {
     }
 
     /// Mounted drives, disk images, and network drives, without the one the Mac runs from.
-    static func drives() -> [Device] {
-        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey, .volumeUUIDStringKey], options: .skipHiddenVolumes) ?? []
-        return sorted(Set(urls.filter { $0.path != "/" }.map { url in
-            let values = try? url.resourceValues(forKeys: [.volumeNameKey, .volumeUUIDStringKey])
+    static func drives() -> [Device] { sorted(Set(mounted().map(\.device))) }
+
+    /// Where a drive is mounted now.
+    static func folder(ofDrive id: String) -> URL? { mounted().first { $0.device.id == id }?.folder }
+
+    private static func mounted() -> [(device: Device, folder: URL)] {
+        let keys: [URLResourceKey] = [.volumeNameKey, .volumeUUIDStringKey]
+        return (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: .skipHiddenVolumes) ?? []).filter { $0.path != "/" }.map { url in
+            let values = try? url.resourceValues(forKeys: Set(keys))
             // A network drive has no id of its own.
-            return Device(id: values?.volumeUUIDString ?? url.path, name: values?.volumeName ?? url.lastPathComponent)
-        }))
+            return (Device(id: values?.volumeUUIDString ?? url.path, name: values?.volumeName ?? url.lastPathComponent), url)
+        }
     }
 
     private static func sorted(_ devices: Set<Device>) -> [Device] {
