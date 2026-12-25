@@ -227,7 +227,8 @@ final class AwakeController {
         }
 
         var current = sessions
-        join(&current, from: reducer, policy: settings.awakePolicy, now: now)
+        let wakeSet = PowerHelper.isInstalled ? wakeSet : nil
+        join(&current, from: reducer, policy: settings.awakePolicy, wakeSet: wakeSet, now: now)
         for trigger in triggers.holding where !current.contains(where: { $0.end == .trigger(id: trigger.id) }) {
             current.append(AwakeSession(end: .trigger(id: trigger.id), startedAt: now))
         }
@@ -249,7 +250,7 @@ final class AwakeController {
             current[index].note(reducer.progress(of: id), now: now) { autoContinue.isOn(forChat: $0.chat, limit: $1) }
         }
         let new = settings.awakePolicy.verdict(on: current, power: power,
-                                               wasPaused: verdict.pause, wakeSet: PowerHelper.isInstalled ? wakeSet : nil, now: now, progress: reducer.progress)
+                                               wasPaused: verdict.pause, wakeSet: wakeSet, now: now, progress: reducer.progress)
         let last = current
         current.removeAll { new.finished.contains($0.id) }
         if current != sessions {
@@ -285,13 +286,13 @@ final class AwakeController {
                                                     exceptions: Set(settings.awakeSaverExceptions.keys), drives: Set(settings.awakeDrives.keys), isDark: isDark) : nil)
         // After the hold, which has to take over from the wake before it is forgotten.
         // Once the helper is gone, so is the wake it had set.
-        if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) } else if wakeSet != nil { hold?.setWake(nil) }
+        if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) } else if self.wakeSet != nil { hold?.setWake(nil) }
         let timer = tellTimeLeft(settings.awakeShowsTime, now: now)
         return [new.nextLook, timer, triggerLook, historyLook].compactMap(\.self).min()
     }
 
     /// While every agent counts, switches on those that are at work.
-    private func join(_ sessions: inout [AwakeSession], from reducer: SessionReducer, policy: AwakePolicy, now: Date) {
+    func join(_ sessions: inout [AwakeSession], from reducer: SessionReducer, policy: AwakePolicy, wakeSet: Date?, now: Date) {
         guard let all = sessions.firstIndex(where: { $0.end == .agents }) else { return }
         for id in reducer.order where sessions[all].skipped?.contains(id) != true && !sessions.contains(where: { $0.id == id }) {
             guard let agent = reducer.session(id: id), let progress = reducer.progress(of: id) else { continue }
@@ -300,7 +301,7 @@ final class AwakeController {
             if policy.counts(session, progress, now: now) { sessions.append(session) }
         }
         if sessions[all].hasJoined != true, sessions.contains(where: { session in
-            session.isForAgent && reducer.progress(of: session.id).map { policy.isAtWork(session, $0, now: now) } == true
+            session.isForAgent && reducer.progress(of: session.id).map { policy.isAtWork(session, $0, wakeSet: wakeSet, now: now) } == true
         }) { sessions[all].hasJoined = true }
     }
 

@@ -125,6 +125,25 @@ struct EveryAgentTests {
         #expect(!policy.counts(AwakeSession(end: .agent(id: "a"), startedAt: now), progress, now: now))
     }
 
+    @Test("With a limit to sleep through and the wake set, switching it on still holds for ten minutes, and keeps the wake")
+    func limitWithWake() {
+        var reducer = SessionReducer()
+        for (minute, name) in [(0.0, HookEvent.Name.userPromptSubmit), (1, .stop)] {
+            reducer.apply(.hook(HookEvent(kind: .claude, name: name, sessionID: "a", cwd: "/tmp")), now: Self.start + minute * 60)
+        }
+        let now = Self.start + 600, policy = AwakePolicy(), wake = Self.start + 7200 - AwakePolicy.limitHeadStart
+        var limited = AwakeSession(end: .agent(id: id("a")), startedAt: Self.start)
+        (limited.limit, limited.carriesOn) = (UsageLimit(kind: "five_hour", resetsAt: Self.start + 7200, hitAt: Self.start + 60), true)
+        func verdict(_ wakeSet: Date?, at date: Date) -> AwakePolicy.Verdict {
+            var sessions = [limited, AwakeSession(end: .agents, startedAt: now)]
+            model.awake.join(&sessions, from: reducer, policy: policy, wakeSet: wakeSet, now: now)
+            return policy.verdict(on: sessions, power: PowerReading(), wakeSet: wakeSet, now: date, progress: reducer.progress)
+        }
+        #expect(verdict(wake, at: now).holding == ["agents"] && verdict(wake, at: now).wakeAt == wake)
+        #expect(!verdict(wake, at: now + 601).isHolding && verdict(wake, at: now + 601).wakeAt == wake)
+        #expect(verdict(nil, at: now).holding == [id("a")], "until the wake is set, the limit itself holds")
+    }
+
     @Test("Next to one chosen by hand that waits, the first agent still has ten minutes")
     func besideOneThatWaits() {
         at(0, "a", .userPromptSubmit)

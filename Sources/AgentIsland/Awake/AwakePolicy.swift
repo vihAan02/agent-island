@@ -236,11 +236,12 @@ struct AwakePolicy: Equatable, Sendable {
         return isAtWork(session, progress, now: now)
     }
 
-    /// Whether an agent has something to stay up for right now, all by itself.
-    func isAtWork(_ session: AwakeSession, _ progress: SessionProgress, now: Date, calendar: Calendar = .current) -> Bool {
+    /// Whether an agent has something to stay up for right now, all by itself. One the Mac will
+    /// be woken for has not.
+    func isAtWork(_ session: AwakeSession, _ progress: SessionProgress, wakeSet: Date? = nil, now: Date, calendar: Calendar = .current) -> Bool {
         var session = session
         session.startedAt = .distantPast
-        return verdict(on: [session], power: PowerReading(), now: now, calendar: calendar) { _ in progress }.isHolding
+        return verdict(on: [session], power: PowerReading(), wakeSet: wakeSet, now: now, calendar: calendar) { _ in progress }.isHolding
     }
 
     /// How long to stay up for the user, or nil to not wait at all.
