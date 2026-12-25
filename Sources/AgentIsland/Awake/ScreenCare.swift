@@ -55,9 +55,11 @@ final class ScreenCare {
 
     private func look() {
         guard let want, Self.wantsSaver(want, idle: Idle.time, inFront: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-                                        isRunning: !NSRunningApplication.runningApplications(withBundleIdentifier: Self.saver).isEmpty) else { return }
+                                        isRunning: Self.isSaverOn) else { return }
         NSWorkspace.shared.openApplication(at: Self.engine, configuration: .init())
     }
+
+    static var isSaverOn: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: saver).isEmpty }
 
     nonisolated static func wantsSaver(_ want: Want, idle: TimeInterval, inFront: String?, isRunning: Bool) -> Bool {
         guard let after = want.saverAfter, idle >= after, !want.isDark, !isRunning else { return false }

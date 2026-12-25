@@ -34,7 +34,12 @@ final class AwakeHistory {
 
     /// Nil keeps nothing, which is what demos and tests want.
     @ObservationIgnored private var path: String?
-    @ObservationIgnored private var causes: Set<String> = []
+    /// What keeps it awake now, by an id that stays the same when a chat gets another name.
+    @ObservationIgnored private var causes: [String: String] = [:]
+    /// The last name of everything that did in the stretch that goes on now, and how long each
+    /// set of them did together.
+    @ObservationIgnored private var names: [String: String] = [:]
+    @ObservationIgnored private var parts: [Set<String>: Double] = [:]
     @ObservationIgnored private var lastUptime: TimeInterval = 0
     @ObservationIgnored private var savedAt = Date.distantPast
 
@@ -50,10 +55,10 @@ final class AwakeHistory {
         save()
     }
 
-    /// These keep the Mac awake now. `uptime` stands still while it sleeps. Returns when to
-    /// call again at the latest.
+    /// These keep the Mac awake now, each by an id of its own. `uptime` stands still while it
+    /// sleeps. Returns when to call again at the latest.
     @discardableResult
-    func note(_ new: Set<String>, now: Date = Date(), uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Date? {
+    func note(_ new: [String: String], now: Date = Date(), uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Date? {
         guard path != nil else { return nil }
         let isGoing = spans.last.map { $0.ending == nil } ?? false
         if isGoing {
@@ -61,11 +66,14 @@ final class AwakeHistory {
         } else {
             spans.append(AwakeSpan(startedAt: now, endedAt: now, causes: [:]))
             if spans.count > Self.most { spans.removeFirst(spans.count - Self.most) }
-            lastUptime = uptime
+            (lastUptime, names, parts) = (uptime, [:], [:])
         }
         let isNew = !isGoing || new != causes
         causes = new
-        for cause in new { spans[spans.count - 1].causes[cause, default: 0] += 0 }
+        if isNew {
+            names.merge(new) { $1 }
+            addUp()
+        }
         if isNew || now.timeIntervalSince(savedAt) >= Self.saveEvery { save(now) }
         return savedAt + Self.saveEvery
     }
@@ -74,7 +82,7 @@ final class AwakeHistory {
         guard path != nil, let last = spans.last, last.ending == nil else { return }
         add(now, uptime)
         spans[spans.count - 1].ending = why
-        causes = []
+        causes = [:]
         save(now)
     }
 
@@ -90,7 +98,17 @@ final class AwakeHistory {
         lastUptime = uptime
         spans[index].endedAt = max(spans[index].endedAt, now)
         spans[index].seconds += passed
-        for cause in causes { spans[index].causes[cause, default: 0] += passed }
+        parts[Set(causes.keys), default: 0] += passed
+        addUp()
+    }
+
+    /// Two by the same name count as one.
+    private func addUp() {
+        var added = Dictionary(names.values.map { ($0, 0.0) }) { first, _ in first }
+        for (ids, seconds) in parts {
+            for name in Set(ids.compactMap { names[$0] }) { added[name, default: 0] += seconds }
+        }
+        spans[spans.count - 1].causes = added
     }
 
     private func save(_ now: Date = Date()) {
@@ -144,6 +162,14 @@ final class AwakeHistory {
 }
 
 extension AwakeSession {
+    /// A chat or a trigger is the same one under another name. What the timer waits for is not.
+    var causeID: String {
+        switch end {
+        case .agent, .trigger: id
+        default: "\(id) \(cause)"
+        }
+    }
+
     /// What to call it in the history.
     var cause: String {
         switch end {

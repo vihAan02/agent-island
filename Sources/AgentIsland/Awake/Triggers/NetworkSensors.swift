@@ -32,21 +32,51 @@ enum Network {
         interfaces.contains { interface in ["utun", "ppp", "ipsec", "tun", "tap"].contains { interface.name.hasPrefix($0) } }
     }
 
-    /// `192.168.1.20`, the start of one such as `192.168.1.`, or a range such as `10.0.0.0/8`.
-    static func matches(_ address: String, _ pattern: String) -> Bool {
-        let pattern = pattern.trimmingCharacters(in: .whitespaces).lowercased(), address = address.lowercased()
-        if pattern.isEmpty { return false }
-        let halves = pattern.split(separator: "/", omittingEmptySubsequences: false)
-        if halves.count == 2 {
-            guard let bits = UInt32(halves[1]), bits <= 32, let range = ipv4(String(halves[0])), let own = ipv4(address) else { return false }
-            return bits == 0 || (range ^ own) >> (32 - bits) == 0
+    /// The addresses somebody means by `192.168.1.20`, by the start of one such as
+    /// `192.168.1.` or `fd12:`, or by a range such as `10.0.0.0/8`.
+    struct AddressRange: Equatable, Sendable {
+        private var bytes: [UInt8]
+        /// How much of it counts.
+        private var bits: Int
+
+        /// Nil for anything else, which no address would ever match.
+        init?(_ text: String) {
+            let text = text.trimmingCharacters(in: .whitespaces), halves = text.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            if halves.count == 2 {
+                guard let bytes = Network.bytes(of: halves[0]), !halves[1].isEmpty, halves[1].allSatisfy(\.isNumber), let bits = Int(halves[1]),
+                      bits <= bytes.count * 8 else { return nil }
+                (self.bytes, self.bits) = (bytes, bits)
+            } else if text.hasSuffix(".") {
+                let parts = text.dropLast().split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+                guard (1...3).contains(parts.count), let bytes = Network.bytes(of: (parts + Array(repeating: "0", count: 4 - parts.count)).joined(separator: ".")) else { return nil }
+                (self.bytes, bits) = (bytes, parts.count * 8)
+            } else if text.hasSuffix(":") {
+                // `fd12::` is the start too, up to and with its zeros.
+                let parts = text.dropLast().split(separator: ":", omittingEmptySubsequences: false).map { $0.isEmpty ? "0" : String($0) }
+                guard !text.hasPrefix(":"), !text.dropLast(2).contains("::"), (1...7).contains(parts.count), let bytes = Network.bytes(of: (parts + Array(repeating: "0", count: 8 - parts.count)).joined(separator: ":")) else { return nil }
+                (self.bytes, bits) = (bytes, parts.count * 16)
+            } else {
+                guard let bytes = Network.bytes(of: text) else { return nil }
+                (self.bytes, bits) = (bytes, bytes.count * 8)
+            }
         }
-        return address == pattern || (pattern.hasSuffix(".") || pattern.hasSuffix(":")) && address.hasPrefix(pattern)
+
+        func contains(_ address: String) -> Bool {
+            guard let own = Network.bytes(of: address), own.count == bytes.count else { return false }
+            return zip(own, bytes).enumerated().allSatisfy { index, pair in
+                let left = min(8, max(0, bits - index * 8))
+                return (pair.0 ^ pair.1) >> (8 - left) == 0
+            }
+        }
     }
 
-    private static func ipv4(_ text: String) -> UInt32? {
-        var address = in_addr()
-        return inet_pton(AF_INET, text, &address) == 1 ? UInt32(bigEndian: address.s_addr) : nil
+    /// The 4 or 16 bytes of a whole address. One that is only good on one interface says so
+    /// after a `%`.
+    private static func bytes(of address: String) -> [UInt8]? {
+        let text = address.split(separator: "%", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        var short = in_addr(), long = in6_addr()
+        if inet_pton(AF_INET, text, &short) == 1 { return withUnsafeBytes(of: short, Array.init) }
+        return inet_pton(AF_INET6, text, &long) == 1 ? withUnsafeBytes(of: long, Array.init) : nil
     }
 
     static func nameServers() -> [String] {
@@ -63,8 +93,15 @@ enum Network {
 
     // MARK: - Traffic
 
-    /// Bytes in and out of every real interface since the Mac started.
-    static func bytes() -> UInt64? {
+    /// One of the two ways through an interface.
+    struct Lane: Hashable, Sendable {
+        var interface: UInt16
+        var isIn: Bool
+    }
+
+    /// The bytes that went each way through every real interface. macOS hands an app these
+    /// counts as 32 bits, so each starts over after 4 GB.
+    static func traffic() -> [Lane: UInt64]? {
         var query = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0], size = 0
         guard sysctl(&query, 6, nil, &size, nil, 0) == 0, size > 0 else { return nil }
         // It can grow in between.
@@ -72,18 +109,21 @@ enum Network {
         var buffer = [UInt8](repeating: 0, count: size)
         guard sysctl(&query, 6, &buffer, &size, nil, 0) == 0 else { return nil }
         return buffer.withUnsafeBytes { raw in
-            var total: UInt64 = 0, offset = 0
+            var lanes: [Lane: UInt64] = [:], offset = 0
             while offset + MemoryLayout<if_msghdr>.size <= size {
                 let header = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr.self)
                 guard header.ifm_msglen > 0 else { break }
                 if Int32(header.ifm_type) == RTM_IFINFO2, offset + MemoryLayout<if_msghdr2>.size <= size {
                     let info = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
                     // What goes through a tunnel also goes through the interface under it.
-                    if Int32(info.ifm_data.ifi_type) == IFT_ETHER { total += info.ifm_data.ifi_ibytes + info.ifm_data.ifi_obytes }
+                    if Int32(info.ifm_data.ifi_type) == IFT_ETHER {
+                        lanes[Lane(interface: info.ifm_index, isIn: true)] = info.ifm_data.ifi_ibytes
+                        lanes[Lane(interface: info.ifm_index, isIn: false)] = info.ifm_data.ifi_obytes
+                    }
                 }
                 offset += Int(header.ifm_msglen)
             }
-            return total
+            return lanes
         }
     }
 
@@ -134,15 +174,23 @@ enum Network {
 struct NetworkSpeed {
     private var rate = Rate()
 
-    mutating func read(at now: Date) -> Double? { Network.bytes().flatMap { rate.add($0, at: now) }.map { $0 / 1000 } }
+    mutating func read(at now: Date) -> Double? { Network.traffic().flatMap { rate.add($0, at: now) }.map { $0 / 1000 } }
 
-    /// The mean over about the last minute of a number that only grows.
+    /// The mean over about the last minute.
     struct Rate {
         private var samples: [(at: Date, total: UInt64)] = []
+        private var total: UInt64 = 0
+        private var last: [Network.Lane: UInt64] = [:]
 
-        mutating func add(_ total: UInt64, at now: Date) -> Double? {
-            // It starts over when an interface goes away, and says nothing after a long gap.
-            if let last = samples.last, total < last.total || now.timeIntervalSince(last.at) > ProcessorLoad.window { samples = [] }
+        mutating func add(_ lanes: [Network.Lane: UInt64], at now: Date) -> Double? {
+            // It says nothing after a long gap.
+            if let last = samples.last, now.timeIntervalSince(last.at) > ProcessorLoad.window { samples = [] }
+            // An interface counts from when it was first seen, for as long as it is there.
+            for (lane, bytes) in lanes {
+                guard let before = last[lane] else { continue }
+                total += bytes >= before ? bytes - before : before <= UInt32.max ? bytes + (1 << 32) - before : 0
+            }
+            last = lanes
             samples.append((now, total))
             while samples.count > 2, now.timeIntervalSince(samples[1].at) >= ProcessorLoad.window { samples.removeFirst() }
             guard let first = samples.first, now > first.at else { return nil }

@@ -9,15 +9,16 @@ struct AwakeTurn: Equatable, Sendable {
     var wantsNotice = false
 
     /// Why the Mac may sleep again. `last` is what was switched on until now, with the ones
-    /// that are `finished` still in it. Ended by hand, nothing is.
-    static func ending(_ last: [AwakeSession], _ verdict: AwakePolicy.Verdict) -> String {
+    /// that are `finished` still in it. Ended by hand, nothing is. One that was letting it
+    /// sleep `before` already did not end anything.
+    static func ending(_ last: [AwakeSession], _ verdict: AwakePolicy.Verdict, before: AwakePolicy.Verdict = .init()) -> String {
         switch verdict.pause {
         case .battery(let level): return "The battery is at \(level)%"
         case .heat: return "This Mac is too hot"
         case .lowPowerMode: return "Low Power Mode is on"
         case nil: break
         }
-        let resting = last.filter { verdict.resting.contains($0.id) }
+        let resting = last.filter { verdict.resting.contains($0.id) && !before.resting.contains($0.id) }
         if let stopped = resting.first(where: { $0.limit != nil }), let limit = stopped.limit {
             func time(_ date: Date) -> String {
                 date.formatted(date: Calendar.current.isDate(date, inSameDayAs: limit.hitAt) ? .omitted : .abbreviated, time: .shortened)

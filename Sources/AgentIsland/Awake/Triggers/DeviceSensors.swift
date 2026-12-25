@@ -65,9 +65,9 @@ enum Devices {
     static func drives() -> [Device] { sorted(Set(mounted().map(\.device))) }
 
     /// Where a drive is mounted now.
-    static func folder(ofDrive id: String) -> URL? { mounted().first { $0.device.id == id }?.folder }
+    nonisolated static func folder(ofDrive id: String) -> URL? { mounted().first { $0.device.id == id }?.folder }
 
-    private static func mounted() -> [(device: Device, folder: URL)] {
+    private nonisolated static func mounted() -> [(device: Device, folder: URL)] {
         let keys: [URLResourceKey] = [.volumeNameKey, .volumeUUIDStringKey]
         return (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: .skipHiddenVolumes) ?? []).filter { $0.path != "/" }.map { url in
             let values = try? url.resourceValues(forKeys: Set(keys))

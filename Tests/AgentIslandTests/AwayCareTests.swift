@@ -1,12 +1,14 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AgentIsland
 
 @Suite("While nobody is here")
 struct AwayCareTests {
-    private func step(_ want: AwayCare.Want, idle: TimeInterval, sinceMove: TimeInterval? = nil, inFront: String? = nil, isLocked: Bool = false) -> AwayCare.Step? {
-        AwayCare.step(want, idle: idle, sinceMove: sinceMove, inFront: inFront, isLocked: isLocked)
+    private func step(_ want: AwayCare.Want, idle: TimeInterval, sinceMove: TimeInterval? = nil, inFront: String? = nil, isLocked: Bool = false,
+                      isSaverOn: Bool = false) -> AwayCare.Step? {
+        AwayCare.step(want, idle: idle, sinceMove: sinceMove, inFront: inFront, isLocked: isLocked, isSaverOn: isSaverOn)
     }
 
     @Test("Locks the screen once it is time, but not over an app that is left alone")
@@ -28,6 +30,13 @@ struct AwayCareTests {
         let both = AwayCare.Want(lockAfter: 300, moveEvery: 120, exceptions: ["film"])
         #expect(step(both, idle: 240, sinceMove: 120) == .move && step(both, idle: 300, sinceMove: 60) == .lock)
         #expect(step(both, idle: 360, sinceMove: 120, inFront: "film") == .move, "a film keeps the lock away, not the mouse")
+    }
+
+    @Test("Does not move the mouse under a closed lid or over the screen saver, and still locks the screen")
+    func leavesTheScreenAlone() {
+        let want = AwayCare.Want(lockAfter: 600, moveEvery: 120), dark = AwayCare.Want(lockAfter: 600, moveEvery: 120, isDark: true)
+        #expect(step(want, idle: 120) == .move && step(want, idle: 120, isSaverOn: true) == nil && step(dark, idle: 120) == nil)
+        #expect(step(want, idle: 600, isSaverOn: true) == .lock && step(dark, idle: 600) == .lock)
     }
 
     @Test("The app's own moves do not count as somebody coming back")
@@ -71,6 +80,28 @@ struct AwayCareTests {
         try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent(DriveKeeper.file), withDestinationURL: other)
         #expect(!DriveKeeper.write(in: folder))
         #expect(try String(contentsOf: other, encoding: .utf8) == "mine")
+    }
+
+    @Test("Looks for a drive away from the main thread, and not again before it has an answer")
+    @MainActor
+    func slowDrive() async throws {
+        let looks = Mutex<[Bool]>([])
+        let keeper = DriveKeeper { _ in
+            looks.withLock { $0.append(Thread.isMainThread) }
+            Thread.sleep(forTimeInterval: 0.3)
+            return nil
+        }
+        let now = Date()
+        keeper.touch("a", now: now)
+        for _ in 0..<100 where looks.withLock({ $0.isEmpty }) { try await Task.sleep(for: .milliseconds(20)) }
+        keeper.touch("a", now: now + 60)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(looks.withLock { $0 } == [false], "it is still being looked for")
+        for _ in 0..<100 where looks.withLock({ $0.count }) < 2 {
+            try await Task.sleep(for: .milliseconds(20))
+            keeper.touch("a", now: now + 60)
+        }
+        #expect(looks.withLock { $0 } == [false, false])
     }
 
     @Test("macOS still has the call that locks the screen")

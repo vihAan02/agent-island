@@ -130,9 +130,9 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case .audioOutput(let device): device.id.isEmpty ? nil : now.audioOutput.map { $0 == device.id }
         case .drive(let device): device.id.isEmpty ? nil : now.drives?.contains(device.id)
         case .wifi(let name): name.isEmpty ? nil : now.wifi.map { $0 == name }
-        case .address(let pattern): now.addresses.map { $0.contains { Network.matches($0, pattern) } }
+        case .address(let pattern): Network.AddressRange(pattern).flatMap { range in now.addresses.map { $0.contains(where: range.contains) } }
         case .vpn: now.hasVPN
-        case .nameServer(let address): now.nameServers.map { $0.contains { Network.matches($0, address) } }
+        case .nameServer(let address): Network.AddressRange(address).flatMap { range in now.nameServers.map { $0.contains(where: range.contains) } }
         case .traffic(let bound, let kilobytes): now.traffic.map { bound.holds($0, Double(kilobytes)) }
         case .port(let port, let isLocal): now.connections.map { $0.contains { (isLocal ? $0.localPort : $0.remotePort) == port } }
         case .remoteLogin: now.hasRemoteLogin

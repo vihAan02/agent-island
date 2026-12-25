@@ -34,7 +34,8 @@ struct AppSensorTests {
         #expect(try link("agentisland://start") == .start(minutes: nil) && link("agentisland://start?minutes=60") == .start(minutes: 60))
         #expect(try link("agentisland://start?session=abc") == .startUntilFinished(session: "abc") && link("agentisland://extend?minutes=30") == .extend(minutes: 30))
         #expect(try link("agentisland://end") == .end && link("agentisland://triggers?state=off") == .triggers(isOn: false))
-        for bad in ["start?minutes=", "start?minutes=0", "start?minutes=-5", "start?minutes=soon", "start?minutes=10081", "extend", "extend?minutes=x", "triggers", "triggers?state=x"] {
+        for bad in ["start?minutes=", "start?minutes=0", "start?minutes=-5", "start?minutes=soon", "start?minutes=10081", "extend", "extend?minutes=x", "triggers", "triggers?state=x",
+                    "start?minutes", "start?session=", "start?session", "start?session=&minutes=60"] {
             #expect(try link("agentisland://" + bad) == nil, "\(bad)")
         }
         let sent = Data(#"{"agent":"link","reply":false,"env":{},"payload":{"url":"agentisland://signal?name=build&state=off"}}"#.utf8)

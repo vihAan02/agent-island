@@ -118,7 +118,7 @@ extension Condition {
         case .app(let id, _), .appInFront(let id, _): !id.isEmpty
         case .program(let name), .signal(let name, _): !name.trimmingCharacters(in: .whitespaces).isEmpty
         case .wifi(let name): !name.isEmpty
-        case .address(let text), .nameServer(let text): !text.trimmingCharacters(in: .whitespaces).isEmpty
+        case .address(let text), .nameServer(let text): Network.AddressRange(text) != nil
         case .folder(let path, _), .script(let path, _): !path.isEmpty
         case .usb(let device), .bluetooth(let device), .audioOutput(let device), .drive(let device): !device.id.isEmpty
         default: true

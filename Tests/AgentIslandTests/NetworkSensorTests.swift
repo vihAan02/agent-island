@@ -13,9 +13,28 @@ struct NetworkSensorTests {
         for (pattern, matches) in [("192.168.1.20", true), (" 192.168.1.20 ", true), ("192.168.1.2", false), ("192.168.1.", true), ("192.168.", true), ("192.168.1", false),
                                    ("192.168.0.0/16", true), ("192.168.2.0/24", false), ("192.168.1.20/32", true), ("0.0.0.0/0", true),
                                    ("", false), ("/", false), ("192.168.0.0/33", false), ("192.168.0.0/", false), ("x/8", false), (".", false)] {
-            #expect(Net.matches("192.168.1.20", pattern) == matches, "\(pattern)")
+            #expect((Net.AddressRange(pattern)?.contains("192.168.1.20") ?? false) == matches, "\(pattern)")
         }
-        #expect(Net.matches("2001:db8::1", "2001:DB8:") && Net.matches("2001:db8::1", "2001:db8::1") && !Net.matches("2001:db8::1", "10.0.0.0/8"))
+        for (pattern, matches) in [("2001:DB8:", true), ("2001:db8::1", true), ("2001:0db8:0::1", true), ("2001:db8::", true), ("2001:db8::/32", true), ("2001:db8::/33", true),
+                                   ("2001:d", false), ("2001:d:", false), ("2001:db9::/32", false), ("10.0.0.0/8", false), ("0.0.0.0/0", false), ("::/0", true)] {
+            #expect((Net.AddressRange(pattern)?.contains("2001:db8::1") ?? false) == matches, "\(pattern)")
+        }
+        #expect(Net.AddressRange("fe80::1")?.contains("fe80::1%en0") == true, "macOS adds the interface to one like this")
+    }
+
+    @Test("What no address could ever match cannot be told, and is not taken in the editor")
+    func impossibleAddresses() {
+        var now = Surroundings(date: Date())
+        (now.addresses, now.nameServers) = (["192.168.1.20"], ["192.168.1.1"])
+        for text in ["192.168.1", "192.168.1.300", "192.168.1.0/33", "192.168.1.0/", "192.168.1.1.", "300.", ".", ":", "::1::", "home", "", " "] {
+            for kind in [Condition.Kind.address(text), .nameServer(text)] {
+                #expect(!Condition(kind: kind).isComplete, "\(kind)")
+                // Turned around, it would otherwise hold for ever.
+                #expect(Condition(kind: kind).holds(in: now) == nil && Condition(kind: kind, isNot: true).holds(in: now) == nil, "\(kind)")
+            }
+        }
+        for text in ["192.168.1.", "192.168.1.20", "192.168.0.0/16", "fd12:", "fd12:3456::/32"] { #expect(Condition(kind: .address(text)).isComplete, "\(text)") }
+        #expect(Condition(kind: .address("192.168.1.")).holds(in: now) == true && Condition(kind: .address("10."), isNot: true).holds(in: now) == true)
     }
 
     @Test("A VPN is a tunnel with an address")
@@ -25,24 +44,46 @@ struct NetworkSensorTests {
         #expect(Net.hasVPN([.init(name: "ppp0", address: "10.8.0.2")]))
     }
 
+    /// One interface by default, with everything coming in.
+    private func lanes(_ bytes: UInt64, _ interface: UInt16 = 1, isIn: Bool = true) -> [Net.Lane: UInt64] { [Net.Lane(interface: interface, isIn: isIn): bytes] }
+
     @Test("Traffic is the mean over the last minute, and starts over when it cannot be")
     func traffic() {
-        var rate = NetworkSpeed.Rate()
+        var meter = NetworkSpeed.Rate()
         let now = Date()
-        #expect(rate.add(1000, at: now) == nil, "one look says nothing")
-        #expect(rate.add(6000, at: now + 10) == 500)
-        #expect(rate.add(6000, at: now + 20) == 250)
-        for second in stride(from: 30.0, through: 120, by: 10) { _ = rate.add(6000, at: now + second) }
-        #expect(rate.add(6000, at: now + 130) == 0, "the burst is forgotten")
-        #expect(rate.add(50, at: now + 140) == nil, "an interface went away")
-        #expect(rate.add(1050, at: now + 150) == 100)
-        #expect(rate.add(9000, at: now + 9000) == nil, "asleep, or not looking, in between")
+        func add(_ bytes: UInt64, _ second: Double) -> Double? { meter.add(lanes(bytes), at: now + second) }
+        #expect(add(1000, 0) == nil, "one look says nothing")
+        #expect(add(6000, 10) == 500)
+        #expect(add(6000, 20) == 250)
+        for second in stride(from: 30.0, through: 120, by: 10) { _ = add(6000, second) }
+        #expect(add(6000, 130) == 0, "the burst is forgotten")
+        #expect(add(9000, 9000) == nil, "asleep, or not looking, in between")
+        #expect(add(10_000, 9010) == 100)
+    }
+
+    @Test("Traffic goes on when macOS starts a count over, and when an interface comes or goes")
+    func trafficOverTheEdge() {
+        let now = Date(), full = UInt64(UInt32.max)
+        var meter = NetworkSpeed.Rate()
+        _ = meter.add(lanes(full - 999), at: now)
+        #expect(meter.add(lanes(4000), at: now + 10) == 500, "over the edge of 32 bits")
+        #expect(meter.add(lanes(9000), at: now + 20) == 500)
+        // Another interface that has been counting for days says nothing about now.
+        #expect(meter.add(lanes(9000).merging(lanes(3_000_000, 2)) { $1 }, at: now + 30)?.rounded() == 333)
+        #expect(meter.add(lanes(9000).merging(lanes(3_010_000, 2)) { $1 }, at: now + 40) == 500)
+        // It goes, and the first one is still there.
+        #expect(meter.add(lanes(14_000), at: now + 50) == 500)
+        // In and out are counted apart, and only one of them starts over.
+        var both = NetworkSpeed.Rate()
+        _ = both.add(lanes(full).merging(lanes(full - 100_000, isIn: false)) { $1 }, at: now)
+        #expect(both.add(lanes(999).merging(lanes(full - 99_000, isIn: false)) { $1 }, at: now + 10) == 200)
     }
 
     @Test("Reads this Mac's own counters and addresses")
     func readings() throws {
-        let before = try #require(Net.bytes())
-        #expect(try #require(Net.bytes()) >= before)
+        let before = try #require(Net.traffic()), after = try #require(Net.traffic())
+        #expect(before.allSatisfy { $0.value <= UInt64(UInt32.max) }, "should macOS ever give all of it, there is no edge to go over")
+        #expect(Set(before.keys) == Set(after.keys) && before.keys.allSatisfy { before[Net.Lane(interface: $0.interface, isIn: !$0.isIn)] != nil })
         #expect(Net.interfaces().allSatisfy { !$0.address.isEmpty && !$0.address.hasPrefix("127.") && !$0.address.hasPrefix("fe80:") })
     }
 
