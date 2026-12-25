@@ -11,6 +11,8 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Feature | Status |
 |---|---|
 | Stay awake until a chosen session finishes | Tested |
+| Stay awake until every agent finishes, those that start meanwhile included | Tested |
+| Switch it on and off with a right-click on the menu bar icon | Tested |
 | Count its background agents and commands | Built |
 | Let go of a chat that has been silent for three hours, if nothing would say that it crashed | Built |
 | When Claude needs you, sleep right away | Tested |

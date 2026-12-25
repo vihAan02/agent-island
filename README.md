@@ -68,7 +68,8 @@ New circles land next to the notch on the left and push the others outward. When
 
 Agent Island can keep your Mac awake **until a chosen session finishes**, and then let it sleep.
 
-- **Turn it on** with the cup button on a card, on the window's Agents page, or in the menu bar menu. Choose as many sessions as you like: the last one to finish lets the Mac sleep.
+- **The quick way:** right-click the menu bar icon, or click it with two fingers. The Mac stays awake until every agent has finished, those that start meanwhile included. If none is working, the first has ten minutes to start. Right-click again to stop. The icon shows two filled circles while the Mac is kept awake, and one while it may sleep. The menu, the Awake page, and a key of your choice have the same switch, and the Awake page is where you change what it starts.
+- **For one session,** turn it on with the cup button on a card, on the window's Agents page, or in the menu bar menu. Choose as many sessions as you like: the last one to finish lets the Mac sleep.
 - **Finished** means the turn has been over for two minutes and nothing is left running in the background. A forgotten dev server stops counting after 30 minutes, and a subagent that has gone silent after an hour. The switch then turns itself off. Nothing says when Codex, or Claude run by a script, has crashed, so three hours of silence end those too.
 - **When Claude needs you,** the Mac waits a while and then sleeps (30 minutes, adjustable), stays awake until you answer, or sleeps right away.
 - **When you hit a usage limit,** the Mac may sleep. If Claude carries on by itself after a limit, the lid helper wakes the Mac three minutes before the reset.

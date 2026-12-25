@@ -146,6 +146,7 @@ extension LaunchTimer {
     var label: String {
         switch self {
         case .off: "Do nothing"
+        case .agents: "Keep awake until every agent finishes"
         case .halfHour: "Keep awake for 30 minutes"
         case .hour: "Keep awake for 1 hour"
         case .twoHours: "Keep awake for 2 hours"

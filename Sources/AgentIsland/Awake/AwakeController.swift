@@ -38,7 +38,7 @@ final class AwakeController {
         sessions = Self.restored(SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey)), early: sessions, now: Date())
         history.open(IslandPaths.awakeHistory)
         // One still going from last time stays.
-        if !isOn("timer"), let end = settings.awakeAtLaunch.end(from: Date()) { turnOn(end) }
+        if let end = settings.awakeAtLaunch.end(from: Date()), !isOn(AwakeSession(end: end, startedAt: Date()).id) { turnOn(end) }
         self.onChange = onChange
         limits = PowerLimits(onChange: onChange)
         triggers.onChange = onChange
@@ -143,6 +143,7 @@ final class AwakeController {
         let session = AwakeSession(end: end, title: title, startedAt: now)
         sessions.removeAll { $0.id == session.id }
         sessions.append(session)
+        if session.isForAgent, let all = sessions.firstIndex(where: { $0.end == .agents }) { sessions[all].skipped?.remove(session.id) }
         save()
     }
 
@@ -155,6 +156,14 @@ final class AwakeController {
 
     func turnOff(_ id: AwakeSession.ID) {
         triggers.holdBack(Set(sessions.filter { $0.id == id }.compactMap(\.trigger)))
+        if let all = sessions.firstIndex(where: { $0.end == .agents }) {
+            if sessions[all].id == id {
+                sessions.removeAll { $0.isForAgent && $0.hasJoined == true }
+            } else if sessions.contains(where: { $0.id == id && $0.isForAgent }) {
+                // It would only be back at the next look.
+                sessions[all].skipped = (sessions[all].skipped ?? []).union([id])
+            }
+        }
         sessions.removeAll { $0.id == id }
         save()
     }
@@ -200,6 +209,7 @@ final class AwakeController {
         }
 
         var current = sessions
+        join(&current, from: reducer, policy: settings.awakePolicy, now: now)
         for trigger in triggers.holding where !current.contains(where: { $0.end == .trigger(id: trigger.id) }) {
             current.append(AwakeSession(end: .trigger(id: trigger.id), startedAt: now))
         }
@@ -262,6 +272,18 @@ final class AwakeController {
         return [new.nextLook, timer, triggerLook, historyLook].compactMap(\.self).min()
     }
 
+    /// While every agent counts, switches on those that are at work.
+    private func join(_ sessions: inout [AwakeSession], from reducer: SessionReducer, policy: AwakePolicy, now: Date) {
+        guard let all = sessions.firstIndex(where: { $0.end == .agents }) else { return }
+        for id in reducer.order where sessions[all].skipped?.contains(id) != true && !sessions.contains(where: { $0.id == id }) {
+            guard let agent = reducer.session(id: id), let progress = reducer.progress(of: id) else { continue }
+            var session = AwakeSession(end: .agent(id: id), title: agent.displayTitle, startedAt: now, chat: agent.hostSessionID, hasJoined: true)
+            session.note(progress, now: now) { autoContinue.isOn(forChat: $0.chat, limit: $1) }
+            if policy.isAtWork(session, progress, now: now) { sessions.append(session) }
+        }
+        if sessions[all].hasJoined != true, sessions.contains(where: \.isForAgent) { sessions[all].hasJoined = true }
+    }
+
     /// What becomes of the display, with what each trigger that holds has to say about it.
     func display(_ settings: IslandSettings) -> ScreenCare.Display {
         .together(sessions.filter { verdict.holding.contains($0.id) }.map { session in
@@ -291,6 +313,7 @@ final class AwakeController {
             switch session.end {
             case .agent: titles.append(session.title.isEmpty ? "a session" : session.title)
             case .trigger: triggers.append(session.title.isEmpty ? "a trigger" : session.title)
+            case .agents: titles.append("the next agent to start")
             default: timer = session.end.words
             }
         }
@@ -319,6 +342,7 @@ extension AwakeSession.End {
     var words: String {
         switch self {
         case .agent: "until it finishes"
+        case .agents: "until every agent finishes"
         case .trigger: "while its trigger holds"
         case .date(let date): "until \(date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened))"
         case .never: "until you turn it off"

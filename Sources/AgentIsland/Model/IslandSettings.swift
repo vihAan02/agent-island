@@ -71,6 +71,8 @@ final class IslandSettings {
     var awakeStartScript: String { didSet { save(awakeStartScript, "awakeStartScript") } }
     var awakeEndScript: String { didSet { save(awakeEndScript, "awakeEndScript") } }
     var awakeAtLaunch: LaunchTimer { didSet { save(awakeAtLaunch.rawValue, "awakeAtLaunch") } }
+    /// What a right-click on the menu bar icon, the menu's own switch, and the key start.
+    var awakeSwitch: LaunchTimer { didSet { save(awakeSwitch.rawValue, "awakeSwitch") } }
     var awakeShowsTime: Bool { didSet { save(awakeShowsTime, "awakeShowsTime") } }
     // What ends a timer early. A session is only ever ended by its chat.
     var awakeEndsOnSleep: Bool { didSet { save(awakeEndsOnSleep, "awakeEndsOnSleep") } }
@@ -112,6 +114,7 @@ final class IslandSettings {
         awakeStartScript = defaults.string(forKey: "awakeStartScript") ?? ""
         awakeEndScript = defaults.string(forKey: "awakeEndScript") ?? ""
         awakeAtLaunch = defaults.string(forKey: "awakeAtLaunch").flatMap(LaunchTimer.init) ?? .off
+        awakeSwitch = defaults.string(forKey: "awakeSwitch").flatMap(LaunchTimer.init) ?? .agents
         awakeShowsTime = defaults.object(forKey: "awakeShowsTime") as? Bool ?? false
         awakeEndsOnSleep = defaults.object(forKey: "awakeEndsOnSleep") as? Bool ?? true
         awakeEndsOnUserSwitch = defaults.object(forKey: "awakeEndsOnUserSwitch") as? Bool ?? false
@@ -134,14 +137,15 @@ final class IslandSettings {
     }
 }
 
-/// The timer to start whenever the app does.
+/// What to start whenever the app does, or with one click.
 enum LaunchTimer: String, CaseIterable, Identifiable {
-    case off, halfHour, hour, twoHours, fiveHours, forever
+    case off, agents, halfHour, hour, twoHours, fiveHours, forever
     var id: Self { self }
 
     func end(from now: Date) -> AwakeSession.End? {
         switch self {
         case .off: nil
+        case .agents: .agents
         case .halfHour: .date(now + 1800)
         case .hour: .date(now + 3600)
         case .twoHours: .date(now + 7200)

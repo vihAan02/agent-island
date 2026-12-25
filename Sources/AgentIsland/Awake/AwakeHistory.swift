@@ -174,6 +174,7 @@ extension AwakeSession {
     var cause: String {
         switch end {
         case .agent: title.isEmpty ? "A session" : title
+        case .agents: "Waiting for an agent"
         case .trigger: title.isEmpty ? "A trigger" : title
         case .date: "A timer"
         case .never: "Turned on by hand"

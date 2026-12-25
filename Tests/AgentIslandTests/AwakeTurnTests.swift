@@ -165,7 +165,7 @@ struct AwakeTurnTests {
         let model = IslandModel(settings: IslandSettings())
         for old in model.awake.triggers.all { model.awake.remove(old.id) }
         model.press(.awake)
-        #expect(model.awake.verdict.isHolding && model.awake.timer?.end == .never)
+        #expect(model.awake.verdict.isHolding && model.awake.sessions.map(\.end) == [.agents])
         model.press(.awake)
         #expect(!model.awake.verdict.isHolding && model.awake.sessions.isEmpty)
         model.press(.triggers)

@@ -37,14 +37,15 @@ struct AwakeMenu: View {
         let awake = model.awake
 
         Text(awake.summary)
+        Toggle("Keep This Mac Awake", isOn: Binding { !awake.sessions.isEmpty } set: { model.switchAwake($0) })
         if awake.verdict.isHolding, settings.awakeWithLidClosed, helper.state == .notInstalled {
             Button("Keep the Lid Open, or Set Up the Lid Helper\u{2026}") { MainWindowController.shared.show(.awake) }
         }
         // macOS turns down its own Sleep meanwhile.
         if awake.lid == .holding { Button("Put This Mac to Sleep") { awake.sleepNow() } }
-        Menu("Keep Awake") {
+        Menu("Choose How Long") {
             Section("Until It Finishes") {
-                if model.awakeChoices.isEmpty { Text("No agents running") }
+                Toggle("Every Agent", isOn: Binding { awake.isOn("agents") } set: { model.keepAwakeForAll($0) })
                 ForEach(model.awakeChoices) { choice in
                     Toggle(choice.title, isOn: Binding { choice.isOn } set: { model.keepAwake(choice.id, title: choice.title, $0) })
                 }
@@ -65,10 +66,9 @@ struct AwakeMenu: View {
                 Button("A File Downloads\u{2026}") { AwakeDownload.choose(for: model) }
                 Button("A Program Runs\u{2026}") { MainWindowController.shared.show(.awake) }
             }
-            if !awake.sessions.isEmpty {
+            if case .date = awake.timer?.end {
                 Divider()
-                if case .date = awake.timer?.end { Button("Add 30 Minutes") { model.extendTimer(by: 1800) } }
-                Button("Let This Mac Sleep") { model.letSleep() }
+                Button("Add 30 Minutes") { model.extendTimer(by: 1800) }
             }
         }
         if !awake.triggers.all.isEmpty {

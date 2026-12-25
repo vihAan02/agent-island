@@ -5,6 +5,8 @@ struct AwakeSession: Codable, Equatable, Identifiable, Sendable {
     enum End: Codable, Equatable, Sendable {
         /// When this Claude or Codex session finishes.
         case agent(id: String)
+        /// When every one of them has, those that start meanwhile included.
+        case agents
         case date(Date)
         /// When an app quits, a program ends, or a file has arrived.
         case app(id: String, name: String)
@@ -28,16 +30,23 @@ struct AwakeSession: Codable, Equatable, Identifiable, Sendable {
     /// Kept, since the chat itself is forgotten long before the limit resets.
     var limit: UsageLimit?
     var carriesOn = false
+    /// On one that is for every agent: that there has been one. On an agent's: that it is here
+    /// because of that. Both can be missing from what an older version saved.
+    var hasJoined: Bool?
+    /// The agents switched off by hand while every agent counts.
+    var skipped: Set<String>?
 
     /// Each chat and each trigger can have one, and there is one more that is about neither.
     var id: String {
         switch end {
         case .agent(let id): id
         case .trigger(let id): "trigger:\(id)"
+        case .agents: "agents"
         default: "timer"
         }
     }
 
+    var isForAgent: Bool { if case .agent = end { true } else { false } }
     var trigger: UUID? { if case .trigger(let id) = end { id } else { nil } }
 
     /// Takes in how its chat is doing now.
@@ -142,6 +151,10 @@ struct AwakePolicy: Equatable, Sendable {
         for session in sessions {
             let end: Date
             switch session.end {
+            case .agents:
+                // Each agent has a session of its own, which does the holding.
+                if sessions.contains(where: \.isForAgent) { continue }
+                end = session.hasJoined == true ? .distantPast : session.startedAt + Self.headStart
             case .never:
                 end = .distantFuture
             case .date(let date):
@@ -199,8 +212,21 @@ struct AwakePolicy: Equatable, Sendable {
                 verdict.finished.insert(session.id)
             }
         }
+        // With the last agent, what was on for all of them is over too.
+        let agents = sessions.filter(\.isForAgent)
+        if !agents.isEmpty, agents.allSatisfy({ verdict.finished.contains($0.id) }), let all = sessions.first(where: { $0.end == .agents }) {
+            verdict.finished.insert(all.id)
+        }
         verdict.nextLook = looks.min()
         return verdict
+    }
+
+    /// Whether an agent has something to stay up for, all by itself: one that sat idle all
+    /// along has not. `session` says what is known of its limit.
+    func isAtWork(_ session: AwakeSession, _ progress: SessionProgress, now: Date, calendar: Calendar = .current) -> Bool {
+        var session = session
+        session.startedAt = .distantPast
+        return verdict(on: [session], power: PowerReading(), now: now, calendar: calendar) { _ in progress }.isHolding
     }
 
     /// How long to stay up for the user, or nil to not wait at all.
