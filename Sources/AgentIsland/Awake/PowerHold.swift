@@ -20,6 +20,18 @@ final class PowerHold {
         link = PowerHelperLink(onChange: onLidChange)
     }
 
+    /// Calls back once whatever was last asked for has been done.
+    func whenLetGo(_ action: @escaping @Sendable () -> Void) { link.afterwards(action) }
+
+    /// Does what Sleep in the Apple menu does.
+    nonisolated static func sleepNow() {
+        #if DEBUG
+        // With a pretend helper this is a test, which must not put the real Mac to sleep.
+        if PowerHelperLink.testSocket != nil { return print("  would put the Mac to sleep now") }
+        #endif
+        _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/pmset"), arguments: ["sleepnow"])
+    }
+
     func set(_ new: Want?) {
         guard new != want else { return }
         want = new

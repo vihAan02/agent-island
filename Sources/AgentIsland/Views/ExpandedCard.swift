@@ -81,6 +81,10 @@ struct ExpandedCard: View {
                         .foregroundStyle(.white.opacity(0.6))
                 }
                 .buttonStyle(.plain)
+                AwakeButton(model: model, session: session)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(model.awake.isOn(session.id) ? accent : .white.opacity(0.6))
                 chevron
             }
             .padding(.top, 2)

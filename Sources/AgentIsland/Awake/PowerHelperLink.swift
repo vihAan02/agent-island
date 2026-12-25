@@ -11,7 +11,15 @@ final class PowerHelperLink: @unchecked Sendable {
         case failed(String)
     }
 
-    static let socketPath = "/var/run/com.agentisland.power.sock"
+    static let socketPath = testSocket ?? "/var/run/com.agentisland.power.sock"
+    /// A helper running with `--dry-run`, for trying the app out against it.
+    static let testSocket: String? = {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["AGENT_ISLAND_POWER_SOCKET"]
+        #else
+        nil
+        #endif
+    }()
     private static let reminder: TimeInterval = 5
 
     private let path: String
@@ -57,6 +65,9 @@ final class PowerHelperLink: @unchecked Sendable {
             self.timer = timer
         }
     }
+
+    /// Calls back once the helper has answered everything asked of it so far.
+    func afterwards(_ action: @escaping @Sendable () -> Void) { queue.async(execute: action) }
 
     /// Asks for the hold, again or for the first time, connecting if need be.
     private func remind() {

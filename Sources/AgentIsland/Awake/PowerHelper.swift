@@ -27,7 +27,7 @@ final class PowerHelper {
 
     init() { refresh() }
 
-    static var isInstalled: Bool { FileManager.default.isExecutableFile(atPath: binary) }
+    static var isInstalled: Bool { PowerHelperLink.testSocket != nil || FileManager.default.isExecutableFile(atPath: binary) }
 
     /// Only a bundled app has the script and the helper to install.
     let canInstall = Bundle.main.path(forResource: "power-helper", ofType: "sh") != nil

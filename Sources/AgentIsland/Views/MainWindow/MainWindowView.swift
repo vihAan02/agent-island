@@ -5,6 +5,7 @@ struct MainWindowView: View {
     @Bindable var state: MainWindowState
     let model: IslandModel
     let hooks: HookManager
+    let powerHelper: PowerHelper
 
     var body: some View {
         NavigationSplitView {
@@ -20,6 +21,7 @@ struct MainWindowView: View {
             switch state.section ?? .agents {
             case .agents: AgentsPane(model: model, hooks: hooks) { state.section = .hooks }
             case .island: IslandPane(settings: model.settings)
+            case .awake: AwakePane(model: model, settings: model.settings, helper: powerHelper)
             case .hooks: HooksPane(hooks: hooks)
             }
         }
@@ -109,6 +111,9 @@ private struct AgentRow: View {
                 ElapsedText(session: session).font(.caption).foregroundStyle(.secondary)
             }
 
+            AwakeButton(model: model, session: session)
+                .buttonStyle(.borderless)
+                .foregroundStyle(model.awake.isOn(session.id) ? accent : .secondary)
             Button("Open") { model.open(id: session.id) }
                 .help("Open this chat")
             Button { model.dismiss(id: session.id) } label: { Image(systemName: "xmark") }
