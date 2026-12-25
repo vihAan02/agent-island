@@ -109,11 +109,20 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | A remote session over SSH | Built |
 | A remote session over Screen Sharing | Missing. No public way to see one was found |
 
+## h. Rules that combine triggers
+
+| Feature | Status |
+|---|---|
+| "All of" and "Any of" groups, one inside another | Tested |
+| Display and screen saver chosen for each trigger | Tested for the display. The screen saver is built |
+| A notification chosen for each trigger | Missing. It comes with notifications, in group k |
+| Pause every trigger | Tested |
+| A delay before one ended by hand can start again | Built |
+
 ## Still to come
 
 | Group | Status |
 |---|---|
-| h. Rules that combine triggers | Missing |
 | i. Automation: AppleScript, links, Shortcuts, signals, scripts | Missing |
 | j. While away: drives, screen lock, mouse | Missing |
 | k. App: hot keys, notifications, sounds, icon, statistics, logs | Missing. Opening at login is built |

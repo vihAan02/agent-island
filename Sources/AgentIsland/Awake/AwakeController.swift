@@ -136,6 +136,12 @@ final class AwakeController {
         if !trigger.isOn { sessions.removeAll { $0.trigger == trigger.id } }
     }
 
+    /// Ends every trigger at once, and lets none start, until told otherwise.
+    func pauseTriggers(_ isPaused: Bool) {
+        triggers.pause(isPaused)
+        if isPaused { sessions.removeAll { $0.trigger != nil } }
+    }
+
     func remove(_ trigger: AwakeTrigger.ID) {
         triggers.remove(trigger)
         sessions.removeAll { $0.trigger == trigger }
@@ -158,7 +164,7 @@ final class AwakeController {
     /// Looks at everything again. Returns when to look next.
     func update(from reducer: SessionReducer, settings: IslandSettings, now: Date) -> Date? {
         let power = limits?.reading ?? PowerReading()
-        let triggerLook = triggers.look(power: power, now: now)
+        let triggerLook = triggers.look(power: power, restartAfter: settings.awakeRestartAfter > 0 ? settings.awakeRestartAfter : nil, now: now)
         guard !sessions.isEmpty || verdict != AwakePolicy.Verdict() || !triggers.holding.isEmpty else {
             if timeLeft != nil { timeLeft = nil }
             return triggerLook
@@ -193,18 +199,27 @@ final class AwakeController {
             save()
         }
         if new != verdict { verdict = new }
-        let isHeld = new.isHolding && !isSentToSleep, isDark = settings.awakeDarkensLid && lidWatch?.isDark == true
+        let isHeld = new.isHolding && !isSentToSleep, display = display(settings)
+        let isDark = settings.awakeDarkensLid && lidWatch?.isDark == true
         hold?.set(isHeld ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
                                                  withLidClosed: settings.awakeWithLidClosed && PowerHelper.isInstalled,
-                                                 withDisplayOn: settings.awakeWithDisplayOn && !isDark) : nil)
+                                                 withDisplayOn: display.staysOn && !isDark) : nil)
         // A screen that may go off by itself needs no help with its screen saver.
-        let saverAfter = settings.awakeWithDisplayOn && settings.awakeSaverAfter > 0 ? settings.awakeSaverAfter : nil
+        let saverAfter = display.staysOn && display.saverAfter > 0 ? display.saverAfter : nil
         hold?.setScreen(isHeld ? ScreenCare.Want(saverAfter: saverAfter, exceptions: Set(settings.awakeSaverExceptions.keys), isDark: isDark) : nil)
         // After the hold, which has to take over from the wake before it is forgotten.
         // Once the helper is gone, so is the wake it had set.
         if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) } else if wakeSet != nil { hold?.setWake(nil) }
         let timer = tellTimeLeft(settings.awakeShowsTime, now: now)
         return [new.nextLook, timer, triggerLook].compactMap(\.self).min()
+    }
+
+    /// What becomes of the display, with what each trigger that holds has to say about it.
+    func display(_ settings: IslandSettings) -> ScreenCare.Display {
+        .together(sessions.filter { verdict.holding.contains($0.id) }.map { session in
+            let trigger = triggers.all.first { $0.id == session.trigger }
+            return ScreenCare.Display(staysOn: trigger?.display ?? settings.awakeWithDisplayOn, saverAfter: trigger?.saverAfter ?? settings.awakeSaverAfter)
+        })
     }
 
     /// Works out what the menu bar shows. Returns when that next changes.

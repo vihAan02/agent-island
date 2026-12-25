@@ -9,6 +9,8 @@ struct TriggersPane: View {
     private var triggers: Triggers { model.awake.triggers }
 
     var body: some View {
+        @Bindable var settings = model.settings
+
         Group {
             if triggers.all.isEmpty {
                 ContentUnavailableView {
@@ -27,6 +29,13 @@ struct TriggersPane: View {
                     } footer: {
                         Text("Battery, heat, and Low Power Mode limits on the Awake page hold triggers back too.")
                     }
+                    Section {
+                        Toggle("Pause all triggers", isOn: Binding { triggers.isPaused } set: { model.pauseTriggers($0) })
+                        Picker("After you end one yourself", selection: $settings.awakeRestartAfter) {
+                            Text("Wait until it stops being so").tag(0.0)
+                            ForEach([5, 15, 30, 60, 120], id: \.self) { Text("Let it start again after \($0) min").tag(Double($0) * 60) }
+                        }
+                    }
                 }
                 .formStyle(.grouped)
                 .toolbar { Button("Add a Trigger", systemImage: "plus") { editing = AwakeTrigger() } }
@@ -39,15 +48,19 @@ struct TriggersPane: View {
     }
 
     private func state(of trigger: AwakeTrigger) -> TriggerRow.State {
-        if !trigger.isOn { return .off }
-        if triggers.heldBack.contains(trigger.id) { return .ended }
+        if !trigger.isOn || triggers.isPaused { return .off }
+        if let ended = triggers.heldBack[trigger.id] {
+            return .ended(until: model.settings.awakeRestartAfter > 0 ? ended + model.settings.awakeRestartAfter : nil)
+        }
         return triggers.met.contains(trigger.id) ? .holding : .waiting
     }
 }
 
 private struct TriggerRow: View {
-    enum State {
-        case off, waiting, holding, ended
+    enum State: Equatable {
+        case off, waiting, holding
+        /// By hand. With no date, until its rule has let go.
+        case ended(until: Date?)
     }
 
     let trigger: AwakeTrigger
@@ -63,7 +76,12 @@ private struct TriggerRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(trigger.name.isEmpty ? "Trigger" : trigger.name)
                 Text(trigger.rule.words).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                if state == .ended { Text("Ended by you. It can start again once this has stopped being so.").font(.callout).foregroundStyle(.secondary) }
+                if case .ended(let until) = state {
+                    Text(until.map { "Ended by you. It can start again at \($0.formatted(date: .omitted, time: .shortened))." }
+                        ?? "Ended by you. It can start again once this has stopped being so.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 8)
             Button("Edit\u{2026}", action: edit)
@@ -91,6 +109,23 @@ struct TriggerEditor: View {
             Form {
                 Section { TextField("Name", text: $trigger.name, prompt: Text("Work hours")) }
                 RuleSection(rule: $trigger.rule, title: "Keep this Mac awake while")
+                ForEach($trigger.rule.groups) { $group in
+                    RuleSection(rule: $group, title: trigger.rule.match == .all ? "And" : "Or") { trigger.rule.groups.removeAll { $0.id == group.id } }
+                }
+                Section("While it keeps this Mac awake") {
+                    Picker("Display", selection: $trigger.display) {
+                        Text("As on the Awake page").tag(Bool?.none)
+                        Text("Stays on").tag(Bool?.some(true))
+                        Text("May turn off").tag(Bool?.some(false))
+                    }
+                    if trigger.display != false {
+                        Picker("Screen saver", selection: $trigger.saverAfter) {
+                            Text("As on the Awake page").tag(TimeInterval?.none)
+                            Text("Never").tag(TimeInterval?.some(0))
+                            ForEach([1, 2, 5, 10, 20, 30, 60], id: \.self) { Text("After \($0) min").tag(TimeInterval?.some(Double($0) * 60)) }
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
             Divider()
@@ -99,6 +134,7 @@ struct TriggerEditor: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(isNew ? "Add" : "Save") {
+                    trigger.rule = trigger.rule.pruned
                     if trigger.name.trimmingCharacters(in: .whitespaces).isEmpty { trigger.name = trigger.rule.all.first?.kind.title ?? "" }
                     save(trigger)
                     dismiss()
@@ -108,18 +144,21 @@ struct TriggerEditor: View {
             }
             .padding(14)
         }
-        .frame(width: 560, height: 460)
+        .frame(width: 560)
+        .frame(minHeight: 460)
     }
 }
 
-/// The conditions of a rule, and a menu to add more.
+/// The conditions of a rule, and a menu to add more. One that is a group in another can be
+/// taken out of it.
 private struct RuleSection: View {
     @Binding var rule: Rule
     let title: String
+    var remove: (() -> Void)?
 
     var body: some View {
         Section {
-            if rule.conditions.count > 1 {
+            if rule.conditions.count + rule.groups.count > 1 {
                 Picker("Match", selection: $rule.match) {
                     Text("All of these are so").tag(Rule.Match.all)
                     Text("Any of these is so").tag(Rule.Match.any)
@@ -133,14 +172,23 @@ private struct RuleSection: View {
                         .buttonStyle(.borderless)
                 }
             }
-            Menu("Add a Condition") {
-                ForEach(Condition.Kind.menu, id: \.title) { group in
-                    Menu(group.title) {
-                        ForEach(group.kinds, id: \.title) { kind in Button(kind.title) { rule.conditions.append(Condition(kind: kind)) } }
+            HStack {
+                Menu("Add a Condition") {
+                    ForEach(Condition.Kind.menu, id: \.title) { group in
+                        Menu(group.title) {
+                            ForEach(group.kinds, id: \.title) { kind in Button(kind.title) { rule.conditions.append(Condition(kind: kind)) } }
+                        }
                     }
                 }
+                .fixedSize()
+                Spacer()
+                if let remove {
+                    Button("Remove Group", role: .destructive, action: remove)
+                } else {
+                    // Judged by itself, so usually the other way around.
+                    Button("Add a Group") { rule.groups.append(Rule(match: rule.match == .all ? .any : .all)) }
+                }
             }
-            .fixedSize()
         } header: {
             Text(title)
         }

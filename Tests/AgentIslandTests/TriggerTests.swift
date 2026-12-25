@@ -207,6 +207,72 @@ struct TriggerStoreTests {
         #expect(triggers.holding == [trigger, other], "saving it starts it afresh")
     }
 
+    @Test("One ended by hand can start again after a while, though its rule never let go")
+    func restarts() {
+        let (triggers, _) = store(), trigger = onPower(), now = Date()
+        triggers.save(trigger)
+        _ = triggers.look(power: Self.plugged, restartAfter: 300, now: now)
+        triggers.holdBack([trigger.id], at: now)
+        #expect(triggers.look(power: Self.plugged, restartAfter: 300, now: now + 1) == now + 300 && triggers.holding.isEmpty)
+        _ = triggers.look(power: Self.plugged, restartAfter: 300, now: now + 299)
+        #expect(triggers.holding.isEmpty)
+        #expect(triggers.look(power: Self.plugged, restartAfter: 300, now: now + 300) == nil && triggers.holding == [trigger])
+    }
+
+    @Test("Paused, none holds, and nothing is read. That is remembered")
+    func paused() {
+        let (triggers, defaults) = store(), trigger = onPower(), now = Date()
+        triggers.save(trigger)
+        _ = triggers.look(power: Self.plugged, now: now)
+        triggers.holdBack([trigger.id])
+        triggers.pause(true)
+        #expect(triggers.look(power: Self.plugged, now: now) == nil && triggers.holding.isEmpty && triggers.met.isEmpty)
+        #expect(Triggers(defaults: defaults).isPaused)
+        triggers.pause(false)
+        _ = triggers.look(power: Self.plugged, now: now)
+        #expect(triggers.holding == [trigger], "afresh")
+        #expect(!Triggers(defaults: defaults).isPaused)
+    }
+
+    @Test("Groups with nothing in them are left out, however deep")
+    func pruned() {
+        let full = Rule(conditions: [Condition(kind: .meeting)]), empty = Rule()
+        #expect(Rule(groups: [empty, full, Rule(groups: [empty])]).pruned.groups == [full])
+        let nested = Rule(conditions: [Condition(kind: .focus)], groups: [Rule(match: .any, conditions: full.conditions, groups: [empty])]).pruned
+        #expect(nested.groups.count == 1 && nested.groups[0].groups.isEmpty && nested.all.count == 2)
+    }
+
+    @Test("One saved before a trigger could choose about the display can still be read")
+    func oldOnes() throws {
+        let id = UUID(), saved = Data(#"{"id":"\#(id)","name":"Old","isOn":true,"rule":{"id":"\#(id)","match":"any","conditions":[],"groups":[]}}"#.utf8)
+        #expect(try JSONDecoder().decode(AwakeTrigger.self, from: saved) == AwakeTrigger(id: id, name: "Old", rule: Rule(id: id, match: .any)))
+    }
+
+    @Test("The display stays on if anything wants it to, and the saver waits for the most patient")
+    func displays() {
+        typealias Display = ScreenCare.Display
+        let off = Display(staysOn: false, saverAfter: 60), never = Display(staysOn: true, saverAfter: 0)
+        let soon = Display(staysOn: true, saverAfter: 60), late = Display(staysOn: true, saverAfter: 600)
+        #expect(Display.together([]) == Display(staysOn: false, saverAfter: 0) && !Display.together([off]).staysOn)
+        #expect(Display.together([off, soon]) == soon && Display.together([soon, late]) == late && Display.together([soon, never, late]) == never)
+
+        let awake = AwakeController(), settings = IslandSettings(), reducer = SessionReducer(), now = Date()
+        for old in awake.triggers.all { awake.remove(old.id) }
+        var trigger = onPower()
+        (trigger.display, trigger.saverAfter) = (!settings.awakeWithDisplayOn, 120)
+        awake.save(trigger)
+        defer { awake.remove(trigger.id) }
+        _ = awake.update(from: reducer, settings: settings, now: now)
+        #expect(awake.display(settings).staysOn == !settings.awakeWithDisplayOn, "its own choice")
+        trigger.display = nil
+        awake.save(trigger)
+        #expect(awake.display(settings).staysOn == settings.awakeWithDisplayOn, "the page's")
+        awake.pauseTriggers(true)
+        defer { awake.pauseTriggers(false) }
+        _ = awake.update(from: reducer, settings: settings, now: now + 1)
+        #expect(!awake.verdict.isHolding && awake.sessions.isEmpty, "paused, so at once")
+    }
+
     @Test("One ended by hand stays ended when for a moment nothing can be told")
     func heldBackThroughUnknown() {
         let (triggers, _) = store(), now = Date()
