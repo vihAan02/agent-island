@@ -66,6 +66,11 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case signal(name: String, minutes: Int)
         /// The user's own script, run every so many seconds, last printed `on`.
         case script(path: String, seconds: Int)
+        /// Plugged in, connected, the one sound comes out of, or mounted.
+        case usb(Device)
+        case bluetooth(Device)
+        case audioOutput(Device)
+        case drive(Device)
     }
 
     var id = UUID()
@@ -93,6 +98,10 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case .folder(let path, let minutes): now.folders[path].map { now.date.timeIntervalSince($0) < Double(minutes) * 60 }
         case .signal(let name, let minutes): name.isEmpty ? nil : now.signals?.isOn(name, within: Double(minutes) * 60, at: now.date)
         case .script(let path, _): now.scripts[path]
+        case .usb(let device): device.id.isEmpty ? nil : now.usb?.contains(device.id)
+        case .bluetooth(let device): device.id.isEmpty ? nil : now.bluetooth?.contains(device.id)
+        case .audioOutput(let device): device.id.isEmpty ? nil : now.audioOutput.map { $0 == device.id }
+        case .drive(let device): device.id.isEmpty ? nil : now.drives?.contains(device.id)
         }
         return holds.map { $0 != isNot }
     }
@@ -111,6 +120,10 @@ struct Condition: Codable, Equatable, Identifiable, Sendable {
         case .program(let name): name.isEmpty ? nil : .program(name)
         case .folder(let path, _): path.isEmpty ? nil : .folder(path)
         case .signal: .signals
+        case .usb: .usb
+        case .bluetooth: .bluetooth
+        case .audioOutput: .audioOutput
+        case .drive: .drives
         case .script(let path, let seconds): path.isEmpty ? nil : .script(path, seconds: seconds)
         }
     }
@@ -161,12 +174,17 @@ struct Surroundings: Equatable, Sendable {
     var folders: [String: Date] = [:]
     var signals: Signals?
     var scripts: [String: Bool] = [:]
+    /// The ids of what is connected.
+    var usb: Set<String>?
+    var bluetooth: Set<String>?
+    var audioOutput: String?
+    var drives: Set<String>?
 }
 
 enum Sensor: Hashable, Sendable {
-    case calendar, displays, idle, cpu, capture, focus, apps, signals
+    case calendar, displays, idle, cpu, capture, focus, apps, signals, usb, bluetooth, audioOutput, drives
     case program(String), folder(String), script(String, seconds: Int)
 
     /// The ones that are about the Mac as a whole.
-    static let general: Set<Sensor> = [.calendar, .displays, .idle, .cpu, .capture, .focus, .apps, .signals]
+    static let general: Set<Sensor> = [.calendar, .displays, .idle, .cpu, .capture, .focus, .apps, .signals, .usb, .bluetooth, .audioOutput, .drives]
 }

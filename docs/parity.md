@@ -87,11 +87,19 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | A signal that expires by itself | Tested through the hook helper. As a link, built |
 | A script that prints on or off | Tested |
 
+## f. Triggers from devices
+
+| Feature | Status |
+|---|---|
+| A USB device is plugged in | Built. The reading is tested |
+| A Bluetooth device is connected | Built. Needs permission to use Bluetooth |
+| Sound comes out of a chosen output | Tested |
+| A drive, disk image, or network drive is mounted | Tested with a disk image |
+
 ## Still to come
 
 | Group | Status |
 |---|---|
-| f. Triggers from devices | Missing |
 | g. Triggers from the network | Missing |
 | h. Rules that combine triggers | Missing |
 | i. Automation: AppleScript, links, Shortcuts, signals, scripts | Missing |
