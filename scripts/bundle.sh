@@ -25,6 +25,7 @@ cp scripts/power-helper.sh "$APP/Contents/Resources/"
 
 # Compiled from Resources/AppIcon.icon by scripts/icon.sh.
 cp Resources/Assets.car Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp Resources/AgentIsland.sdef "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -57,6 +58,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppleScriptEnabled</key>
+    <true/>
+    <key>OSAScriptingDefinition</key>
+    <string>AgentIsland.sdef</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

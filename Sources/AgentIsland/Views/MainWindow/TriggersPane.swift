@@ -387,7 +387,7 @@ private struct DeviceChooser: View {
     }
 }
 
-private struct PathChooser: View {
+struct PathChooser: View {
     let path: String
     let isFolder: Bool
     let choose: (String) -> Void

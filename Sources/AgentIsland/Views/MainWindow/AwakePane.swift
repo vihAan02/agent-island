@@ -67,6 +67,15 @@ struct AwakePane: View {
             displaySection
 
             Section {
+                script("When it starts", $settings.awakeStartScript)
+                script("When it ends", $settings.awakeEndScript)
+            } header: {
+                Text("Run a script")
+            } footer: {
+                Text("A shell script or an AppleScript of yours, run when this Mac starts to be kept awake and when it may sleep again. AGENT_ISLAND_AWAKE says on or off, and AGENT_ISLAND_WHY says why.")
+            }
+
+            Section {
                 if blockers.isEmpty { Text("Nothing else").foregroundStyle(.secondary) }
                 ForEach(blockers) { blocker in
                     LabeledContent(blocker.name) { Text(blocker.reasons.joined(separator: ", ")).lineLimit(1).truncationMode(.middle) }
@@ -93,6 +102,17 @@ struct AwakePane: View {
         .onAppear {
             blockers = SleepBlockers.current()
             helper.refresh()
+        }
+    }
+
+    private func script(_ title: String, _ path: Binding<String>) -> some View {
+        LabeledContent(title) {
+            HStack {
+                PathChooser(path: path.wrappedValue, isFolder: false) { path.wrappedValue = $0 }
+                if !path.wrappedValue.isEmpty {
+                    Button("Remove", systemImage: "minus.circle") { path.wrappedValue = "" }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
+            }
         }
     }
 

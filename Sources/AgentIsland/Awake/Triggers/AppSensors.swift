@@ -126,10 +126,7 @@ final class ScriptRunner {
         // A file, not a pipe: something the script leaves running could hold a pipe open.
         guard FileManager.default.createFile(atPath: output.path, contents: nil, attributes: [.posixPermissions: 0o600]),
               let handle = try? FileHandle(forWritingTo: output) else { return nil }
-        let process = Process()
-        let runsItself = FileManager.default.isExecutableFile(atPath: path)
-        process.executableURL = URL(fileURLWithPath: runsItself ? path : "/bin/bash")
-        process.arguments = runsItself ? [] : [path]
+        let process = process(for: path)
         (process.standardOutput, process.standardError, process.standardInput) = (handle, FileHandle.nullDevice, FileHandle.nullDevice)
         let status: Int32? = await withCheckedContinuation { done in
             process.terminationHandler = { done.resume(returning: $0.terminationReason == .exit ? $0.terminationStatus : nil) }
@@ -152,6 +149,25 @@ final class ScriptRunner {
         try? handle.close()
         guard status == 0, let reader = try? FileHandle(forReadingFrom: output), let start = try? reader.read(upToCount: 256) else { return nil }
         return answer(in: String(decoding: start, as: UTF8.self))
+    }
+
+    /// Runs a script and leaves it to it.
+    static func start(_ path: String, environment: [String: String]) {
+        let process = process(for: path)
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        (process.standardOutput, process.standardError, process.standardInput) = (FileHandle.nullDevice, FileHandle.nullDevice, FileHandle.nullDevice)
+        try? process.run()
+    }
+
+    private nonisolated static func process(for path: String) -> Process {
+        let process = Process(), runner: String?
+        switch (path as NSString).pathExtension.lowercased() {
+        case "scpt", "scptd", "applescript": runner = "/usr/bin/osascript"
+        default: runner = FileManager.default.isExecutableFile(atPath: path) ? nil : "/bin/bash"
+        }
+        process.executableURL = URL(fileURLWithPath: runner ?? path)
+        process.arguments = runner == nil ? [] : [path]
+        return process
     }
 
     nonisolated static func answer(in output: String) -> Bool? {

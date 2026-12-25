@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `agentisland://` links.
     func application(_ application: NSApplication, open urls: [URL]) {
-        urls.compactMap(AwakeLink.init).forEach(AppEnvironment.shared.model.follow)
+        for link in urls.compactMap(AwakeLink.init) { AppEnvironment.shared.model.follow(link) }
     }
 
     func applicationWillTerminate(_ notification: Notification) { AppEnvironment.shared.model.awake.stop() }

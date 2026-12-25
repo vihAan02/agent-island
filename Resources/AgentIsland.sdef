@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Agent Island Terminology">
+    <suite name="Agent Island Suite" code="AgIs" description="Keeping this Mac awake.">
+        <command name="keep awake" code="AgIsKeep" description="Keep this Mac awake for a while, until an agent session finishes, or with neither, until told to let it sleep.">
+            <cocoa class="AgentIslandScriptCommand"/>
+            <parameter name="for" code="Mins" type="integer" optional="yes" description="How many minutes.">
+                <cocoa key="Minutes"/>
+            </parameter>
+            <parameter name="until session" code="Sess" type="text" optional="yes" description="The id of an agent session.">
+                <cocoa key="Session"/>
+            </parameter>
+        </command>
+        <command name="extend awake" code="AgIsExtd" description="Give the timer longer.">
+            <cocoa class="AgentIslandScriptCommand"/>
+            <parameter name="by" code="Mins" type="integer" description="How many minutes.">
+                <cocoa key="Minutes"/>
+            </parameter>
+        </command>
+        <command name="let sleep" code="AgIsSlep" description="End everything that is keeping this Mac awake.">
+            <cocoa class="AgentIslandScriptCommand"/>
+        </command>
+        <command name="awake is on" code="AgIsIsOn" description="Whether this Mac is being kept awake.">
+            <cocoa class="AgentIslandScriptCommand"/>
+            <result type="boolean"/>
+        </command>
+        <command name="awake summary" code="AgIsWhy " description="What is keeping this Mac awake, in words.">
+            <cocoa class="AgentIslandScriptCommand"/>
+            <result type="text"/>
+        </command>
+        <command name="awake time left" code="AgIsLeft" description="Seconds left on the timer. 0 with no timer, and -1 with one that has no end.">
+            <cocoa class="AgentIslandScriptCommand"/>
+            <result type="integer"/>
+        </command>
+        <command name="pause triggers" code="AgIsPaus" description="Stop every trigger from keeping this Mac awake.">
+            <cocoa class="AgentIslandScriptCommand"/>
+        </command>
+        <command name="resume triggers" code="AgIsResu" description="Let the triggers carry on.">
+            <cocoa class="AgentIslandScriptCommand"/>
+        </command>
+        <command name="switch signal" code="AgIsSgnl" description="Switch a signal that a trigger can go by.">
+            <cocoa class="AgentIslandScriptCommand"/>
+            <direct-parameter type="text" description="The name of the signal."/>
+            <parameter name="to" code="Stat" type="boolean" optional="yes" description="On, unless told otherwise.">
+                <cocoa key="State"/>
+            </parameter>
+        </command>
+    </suite>
+</dictionary>

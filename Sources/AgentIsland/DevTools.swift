@@ -121,7 +121,9 @@ enum DevTools {
     /// whenever that changes. It opens the first Claude card, which looks up the plan too.
     /// With `--keep-awake`, it keeps the Mac awake for the first
     /// session that turns up. With `--until <what>`, it does so until then: `90` for that
-    /// many seconds, `app:<bundle id>`, `program:<name>`, or `file:<path>`.
+    /// many seconds, `app:<bundle id>`, `program:<name>`, or `file:<path>`. With
+    /// `--script <file>`, it runs each line of that as AppleScript told to itself, which
+    /// needs no permission.
     private static func probe(_ model: IslandModel, seconds: Int) async {
         let geometry = model.geometry
         print("notch \(geometry.notchRect) \(geometry.hasRealNotch ? "real" : "made up"), circles \(Int(geometry.circleDiameter))pt, panel \(geometry.panelFrame)")
@@ -179,6 +181,16 @@ enum DevTools {
             Task {
                 try? await Task.sleep(for: .seconds(delay))
                 model.awake.sleepNow()
+            }
+        }
+        if let flag = CommandLine.arguments.firstIndex(of: "--script"), CommandLine.arguments.indices.contains(flag + 1),
+           let lines = try? String(contentsOfFile: CommandLine.arguments[flag + 1], encoding: .utf8) {
+            for line in lines.split(separator: "\n") {
+                try? await Task.sleep(for: .seconds(1))
+                var problem: NSDictionary?
+                let answer = NSAppleScript(source: "tell application \"\(Bundle.main.bundlePath)\" to \(line)")?.executeAndReturnError(&problem)
+                print("script: \(line) -> \(problem?[NSAppleScript.errorMessage] ?? answer?.stringValue ?? "done")")
+                fflush(stdout)
             }
         }
         try? await Task.sleep(for: .seconds(seconds))

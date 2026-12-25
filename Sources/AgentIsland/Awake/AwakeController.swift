@@ -21,6 +21,7 @@ final class AwakeController {
     private(set) var timeLeft: String?
 
     @ObservationIgnored private var wakeSet: Date?
+    @ObservationIgnored private var scripts: (start: String?, end: String?)
     @ObservationIgnored private var sleepTimeout: Task<Void, Never>?
     @ObservationIgnored private var onChange: @MainActor @Sendable () -> Void = {}
     @ObservationIgnored private var hold: PowerHold?
@@ -100,7 +101,16 @@ final class AwakeController {
     }
 
     /// The app is about to quit, and could not take over from a scheduled wake.
-    func stop() { hold?.cancelWake() }
+    func stop() {
+        hold?.cancelWake()
+        if verdict.isHolding { runScript(isAwake: false, why: "Agent Island quit") }
+    }
+
+    /// The user's own scripts, for when the Mac starts to be kept awake and when that ends.
+    private func runScript(isAwake: Bool, why: String) {
+        guard hold != nil, let path = isAwake ? scripts.start : scripts.end, !path.isEmpty else { return }
+        ScriptRunner.start(path, environment: ["AGENT_ISLAND_AWAKE": isAwake ? "on" : "off", "AGENT_ISLAND_WHY": why])
+    }
 
     // MARK: - Switching
 
@@ -198,7 +208,10 @@ final class AwakeController {
             sessions = current
             save()
         }
+        let wasHolding = verdict.isHolding
         if new != verdict { verdict = new }
+        scripts = (settings.awakeStartScript, settings.awakeEndScript)
+        if new.isHolding != wasHolding { runScript(isAwake: new.isHolding, why: summary) }
         let isHeld = new.isHolding && !isSentToSleep, display = display(settings)
         let isDark = settings.awakeDarkensLid && lidWatch?.isDark == true
         hold?.set(isHeld ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
