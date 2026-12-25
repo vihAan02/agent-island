@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds AgentIsland.app: a menu-bar-only app bundle with the hook forwarder inside.
+# Builds AgentIsland.app: a menu-bar-only app bundle with the hook forwarder inside, and
+# the lid helper, ready to install.
 #
 #   scripts/bundle.sh [release|debug]     APP=/path/To.app builds it somewhere else
 set -euo pipefail
@@ -11,6 +12,7 @@ APP="${APP:-build/AgentIsland.app}"
 echo "Building ($CONFIGURATION)..."
 swift build -c "$CONFIGURATION" --product AgentIsland
 swift build -c "$CONFIGURATION" --product agent-island-hook
+swift build -c "$CONFIGURATION" --product agent-island-power
 BIN_DIR="$(swift build -c "$CONFIGURATION" --show-bin-path)"
 
 rm -rf "$APP"
@@ -18,6 +20,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN_DIR/AgentIsland" "$APP/Contents/MacOS/AgentIsland"
 cp "$BIN_DIR/agent-island-hook" "$APP/Contents/MacOS/agent-island-hook"
+cp "$BIN_DIR/agent-island-power" "$APP/Contents/MacOS/agent-island-power"
+cp scripts/power-helper.sh "$APP/Contents/Resources/"
 
 # Compiled from Resources/AppIcon.icon by scripts/icon.sh.
 cp Resources/Assets.car Resources/AppIcon.icns "$APP/Contents/Resources/"
@@ -58,6 +62,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 
 codesign --force --sign - --timestamp=none "$APP/Contents/MacOS/agent-island-hook"
+codesign --force --sign - --timestamp=none "$APP/Contents/MacOS/agent-island-power"
 codesign --force --sign - --timestamp=none "$APP"
 
 echo "Built $APP"
