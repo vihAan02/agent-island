@@ -63,6 +63,8 @@ final class IslandModel {
     // Used by IslandModel+Flight.
     @ObservationIgnored var grab: IslandGrab?
     @ObservationIgnored var flight: IslandFlight?
+    /// When the mouse button came up, if something is still held.
+    @ObservationIgnored var buttonUpSince: Date?
     /// The real notch of the display it is passing over, which it pulls out of and runs into.
     @ObservationIgnored var notchPassed: NotchGeometry?
     /// The displays there are, except in tests.
@@ -103,11 +105,17 @@ final class IslandModel {
     }
     @ObservationIgnored private var place = NotchGeometry.current()
 
-    func move(to new: NotchGeometry, now: Date = Date()) {
+    func move(to new: NotchGeometry, startsOver: Bool = false, now: Date = Date()) {
+        if startsOver { bubbles = [] }
         let old = place
-        guard new != old else { return }
+        guard new != old else { return startsOver ? rebuild(now: now) : () }
         place = new
         if new.edge != old.edge { putAway() }
+        if cardID != nil, new.isVertical {
+            // A card on its way in stays where it is too, though the window is another size.
+            let y = IslandLayout.cardRect(side: cardSide.value(at: now), geometry: old, details: max(0, detailsOpenness.value(at: now))).minY
+            cardSide = SpringMotion(at: (y + old.origin.y - new.origin.y + ExpandedCard.size(details: 0).height / 2) / new.panelFrame.height, now: now)
+        }
         // Its circles are still on their way in, and stay where they are on the screen.
         if flight != nil {
             for index in bubbles.indices { bubbles[index].motion.shift(dx: old.origin.x - new.origin.x, dy: old.origin.y - new.origin.y) }
@@ -342,6 +350,8 @@ final class IslandModel {
     /// Opens a circle's card, or closes the open one. With a card already out, that card
     /// turns into the new circle's.
     func expand(_ id: String?, now: Date = Date()) {
+        // Not on an island that is on its way somewhere.
+        guard id == nil || flight == nil else { return }
         let didFold = foldIsland(now: now)
         guard id != expandedID else { return didFold ? rebuild(now: now) : () }
         guard let id else {

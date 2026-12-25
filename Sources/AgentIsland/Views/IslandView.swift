@@ -116,6 +116,7 @@ final class IslandView: NSView {
 
     @objc private func frame(link: CADisplayLink) {
         let now = Date()
+        model.checkHold(isButtonDown: NSEvent.pressedMouseButtons & 1 != 0, now: now)
         model.putAwayClosedCard(at: now)
         model.landIsland(at: now)
         if hasNews {
@@ -124,7 +125,7 @@ final class IslandView: NSView {
         }
         draw(at: now, scale: window?.backingScaleFactor ?? 2)
 
-        let isMoving = model.bubbles.contains { $0.motion.isMoving(at: now) } || model.press?.center != nil
+        let isMoving = model.bubbles.contains { $0.motion.isMoving(at: now) } || model.press != nil || model.grab != nil
             || model.isCardMoving(at: now)
         let isWorking = model.bubbles.contains { $0.motion.isOut && CircleDrawing.isAnimated($0.session, at: now) }
         let rate: Float = isMoving ? 60 : 30

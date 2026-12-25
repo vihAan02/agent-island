@@ -9,18 +9,29 @@ extension IslandModel {
         flight == nil && !(geometry.isVertical && openMeter != nil) && geometry.islandRect.contains(point)
     }
 
+    /// Where the island is on the desktop, with the meters that hang from it.
+    private func islandOnDesktop(at now: Date) -> CGRect {
+        var rect = geometry.islandRect.offsetBy(dx: geometry.origin.x, dy: geometry.origin.y)
+        if !geometry.isVertical, cardID != nil {
+            let unfolded = meterOpenness.map { max(0, $0.value(at: now)) }
+            rect.size.height += IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: unfolded).height * max(0, cardOpenness.value(at: now))
+        }
+        return rect
+    }
+
     func grabBegan(at point: CGPoint, now: Date = Date()) {
-        let rect = geometry.islandRect.offsetBy(dx: geometry.origin.x, dy: geometry.origin.y)
+        let rect = islandOnDesktop(at: now)
         let hold = CGSize(width: (point.x - rect.midX) / rect.width, height: (point.y - rect.midY) / rect.height)
         grab = IslandGrab(start: point, hold: hold, samples: [(now, point)])
+        onChange()
     }
 
     /// Past a few points the island comes along: out of the notch, or off its edge. The
     /// circles go back into it, and come out again where it lands.
     func grabMoved(to point: CGPoint, now: Date = Date()) {
         guard var grab else { return }
-        grab.samples.append((now, point))
         grab.samples.removeAll { now.timeIntervalSince($0.time) > 0.12 }
+        grab.samples.append((now, point))
         self.grab = grab
         guard flight != nil || hypot(point.x - grab.start.x, point.y - grab.start.y) >= 4 else { return }
 
@@ -36,12 +47,29 @@ extension IslandModel {
         guard let grab else { return }
         self.grab = nil
         guard flight != nil else { return clickIsland(at: point, now: now) }
-        let velocity = releaseVelocity(grab.samples, share: CGPoint(x: 0.6, y: 0.6))
+        // Held still first, it is put down rather than thrown.
+        let velocity = releaseVelocity(grab.samples.filter { now.timeIntervalSince($0.time) <= 0.12 }, share: CGPoint(x: 0.6, y: 0.6))
         // A flick carries on a little way.
         head(for: CGPoint(x: point.x + velocity.dx * 0.15, y: point.y + velocity.dy * 0.15), from: point, now: now)
         flight?.carry(to: point, hold: grab.hold)
         flight?.release(velocity: velocity, now: now)
         if let dock = flight?.dock { settings.dock = dock }
+        onChange()
+    }
+
+    /// The system can lose the end of a drag, and the window would go on covering the display
+    /// and taking every click. So this looks at the button itself, for as long as something is
+    /// held, and lets go a moment after it came up if nothing else has.
+    func checkHold(isButtonDown: Bool, now: Date) {
+        guard grab != nil || press != nil, !isButtonDown else { return buttonUpSince = nil }
+        guard let since = buttonUpSince else { return buttonUpSince = now }
+        guard now.timeIntervalSince(since) > 0.25 else { return }
+        buttonUpSince = nil
+        // What never moved is not a click this late.
+        if flight == nil { grab = nil }
+        if press?.center == nil { press = nil }
+        if let grab { grabEnded(at: grab.last, now: now) }
+        if let press { pressEnded(at: press.samples.last?.point ?? press.start, now: now) }
         onChange()
     }
 
@@ -64,7 +92,10 @@ extension IslandModel {
     /// Heads for a place. The window covers that display for as long as it takes.
     private func fly(to dock: IslandDock, on screen: IslandScreen, now: Date) {
         let home = NotchGeometry(dock, on: screen), travelling = home.covering(screen.frame)
-        var flight = self.flight ?? IslandFlight(from: geometry, to: dock, home: home, now: now)
+        // An open card pours back into the island, and its meters go along.
+        let start = islandOnDesktop(at: now)
+        if self.flight == nil { expand(nil, now: now) }
+        var flight = self.flight ?? IslandFlight(from: start, to: dock, home: home, now: now)
         (flight.dock, flight.home) = (dock, home)
         self.flight = flight
         notchPassed = screen.notch == nil ? nil : NotchGeometry(on: screen).covering(screen.frame)
@@ -88,8 +119,10 @@ extension IslandModel {
             flight?.release(velocity: .zero, now: now)
             onChange()
         } else {
+            // Circles that were inside it come out of it where it is now.
+            let startsOver = flight != nil
             (grab, flight, notchPassed) = (nil, nil, nil)
-            move(to: home, now: now)
+            move(to: home, startsOver: startsOver, now: now)
         }
     }
 

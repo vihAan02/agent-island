@@ -40,6 +40,7 @@ final class PanelController {
         view.onNews = { [weak self] in self?.follow() }
         view.onPointer = { [weak self] in self?.pointerMoved() }
         panel.contentView = view
+        listen()
         follow()
         panel.orderFrontRegardless()
 
@@ -62,18 +63,14 @@ final class PanelController {
             if model.cardID == nil { panel.makeFirstResponder(nil) }
             panel.setFrame(wanted, display: false)
         }
-        // A pill can be picked up with no circle there.
-        listen(!model.bubbles.isEmpty || model.geometry.form == .pill)
         // A circle may have slid out from under a pointer that is holding still.
         pointerMoved()
     }
 
-    /// Watches the pointer for as long as there is something for it to meet. These
+    /// Watches the pointer, also with no circle there: the island itself can be picked up. These
     /// only see events bound for other apps; the view reports the ones that are ours.
-    private func listen(_ on: Bool) {
-        guard on == monitors.isEmpty else { return }
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors = !on ? [] : [
+    private func listen() {
+        monitors = [
             NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
                 MainActor.assumeIsolated { self?.pointerMoved() }
             },

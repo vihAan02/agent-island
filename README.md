@@ -283,7 +283,7 @@ hooks → agent-island-hook → socket ─┐
 
 - The circles sit in the menu bar strip and cover some menu items: up to 4 circles per side, next to the notch. On the left that means the frontmost app's own menus. Drag circles to the right, or set new ones to appear there, if they get in the way. Only the circles, and an open card and its meters, take clicks, so menu items between them still work.
 - A circle's side lasts as long as its session. A new session starts on the preferred side again.
-- Only one display is supported: the notch screen, or the main screen when there is no notch. Screen changes are handled but haven't been tested much.
+- The island is on one display at a time. Other displays have only been tried with made-up ones so far.
 - CPU is about 0.1% or less when nothing is happening and roughly 1 to 3% while two agents work, in a release build on an M3 Pro.
 - The Claude limits need a Claude Code recent enough to answer `/usage` with `-p`, signed in to a plan. Without that, they stay at whatever Claude Code last saved, or show a dash.
 - Codex approval requests may not appear in rollout files. If a Codex circle never turns amber, add the Codex hooks.

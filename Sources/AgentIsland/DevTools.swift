@@ -454,6 +454,9 @@ enum DevTools {
         var isDown = false
         for frame in 0..<330 {
             let time = Double(frame) / 30, now = start.addingTimeInterval(time)
+            // Twice it is picked up with a card open.
+            if frame == 33 { model.expand("claude:a", now: now) }
+            if frame == 129 { model.expand("claude:c", now: now) }
             if let next = path.firstIndex(where: { $0.time > time }), next > 0 {
                 let (from, to) = (path[next - 1], path[next]), t = smoothstep(time, from: from.time, to: to.time)
                 let point = CGPoint(x: from.point.x + (to.point.x - from.point.x) * t, y: from.point.y + (to.point.y - from.point.y) * t)

@@ -14,9 +14,8 @@ struct IslandFlight {
     var dock: IslandDock
     var home: NotchGeometry
 
-    /// Sets off from where the island sits.
-    init(from geometry: NotchGeometry, to dock: IslandDock, home: NotchGeometry, now: Date) {
-        let rect = geometry.islandRect.offsetBy(dx: geometry.origin.x, dy: geometry.origin.y)
+    /// Sets off from where the island is.
+    init(from rect: CGRect, to dock: IslandDock, home: NotchGeometry, now: Date) {
         (x, y) = (SpringMotion(at: rect.midX, now: now), SpringMotion(at: rect.midY, now: now))
         (width, height) = (SpringMotion(at: rect.width, now: now), SpringMotion(at: rect.height, now: now))
         (self.dock, self.home) = (dock, home)
@@ -64,4 +63,5 @@ struct IslandGrab {
     /// From the island's centre to the pointer, as shares of its size.
     var hold: CGSize
     var samples: [(time: Date, point: CGPoint)]
+    var last: CGPoint { samples.last?.point ?? start }
 }

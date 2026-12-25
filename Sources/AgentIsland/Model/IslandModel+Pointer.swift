@@ -88,6 +88,7 @@ extension IslandModel {
         guard let bubble = bubbles.first(where: { $0.id == id }) else { return }
         let center = bubble.motion.place(at: now)
         press = Press(id: id, start: point, grab: CGVector(dx: center.x - point.x, dy: center.y - point.y), samples: [(now, point)])
+        onChange()
     }
 
     /// The pointer moved while down. Past a few points, the circle comes with it and the

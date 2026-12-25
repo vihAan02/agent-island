@@ -208,6 +208,109 @@ struct FlightTests {
         #expect(try liquid(200, 4.6).necks.isEmpty)
     }
 
+    @Test("An open card pours back into it when it is picked up, without a jump", arguments: [IslandEdge.top, .right, .left])
+    func cardComesAlong(edge: IslandEdge) throws {
+        for id in ["claude:a", "claude:c"] {
+            let model = try island(IslandDock(edge: edge))
+            /// The card and the whole island as they are drawn, on the desktop.
+            func drawn(_ time: Double) -> (card: CGRect?, island: CGRect) {
+                let circles = IslandLayout.circles(of: model, at: at(time)), card = CardFrame(of: model, circles: circles, at: at(time)), origin = model.geometry.origin
+                let meters = MetersFrame(of: model, card: card, at: at(time))
+                var island = model.geometry.islandRect
+                if let meters { island = meters.isIsland ? meters.visible : island.union(meters.visible) }
+                return (card?.visible.offsetBy(dx: origin.x, dy: origin.y), island.offsetBy(dx: origin.x, dy: origin.y))
+            }
+            model.expand(id, now: at(1))
+            var last = drawn(3)
+            #expect(try #require(last.card).width > 300)
+            let grip = CGPoint(x: model.geometry.islandRect.midX + model.geometry.origin.x, y: model.geometry.islandRect.midY + model.geometry.origin.y)
+            model.grabBegan(at: grip, now: at(3))
+            for frame in 1...90 {
+                let time = 3 + Double(frame) / 60, along = min(Double(frame) * 3, 100)
+                model.grabMoved(to: CGPoint(x: grip.x, y: grip.y + along), now: at(time))
+                model.putAwayClosedCard(at: at(time))
+                let now = drawn(time)
+                #expect(model.expandedID == nil && model.flight != nil || frame == 1)
+                if let old = last.card, let new = now.card {
+                    #expect(abs(new.minY - old.minY) < 30 && abs(new.maxY - old.maxY) < 40 && abs(new.width - old.width) < 60, "\(edge) \(id), frame \(frame)")
+                } else if let old = last.card {
+                    #expect(old.width < 60, "\(edge) \(id): it is gone only once it is as small as a circle, not at \(old.width)")
+                }
+                #expect(abs(now.island.minY - last.island.minY) < 25 && abs(now.island.height - last.island.height) < 25, "\(edge) \(id), frame \(frame)")
+                last = now
+            }
+            #expect(last.card == nil)
+            model.expand(id, now: at(4.6))
+            #expect(model.expandedID == nil, "nothing opens on the way")
+        }
+    }
+
+    @Test("A lost mouse-up lets go by itself, where the pointer last was")
+    func lostRelease() throws {
+        let model = try island()
+        model.grabBegan(at: CGPoint(x: 756, y: -966), now: at(3))
+        model.grabMoved(to: CGPoint(x: 1400, y: -500), now: at(3.2))
+        model.checkHold(isButtonDown: true, now: at(3.3))
+        model.checkHold(isButtonDown: false, now: at(3.4))
+        #expect(model.grab != nil, "the real one may only be late")
+        model.checkHold(isButtonDown: false, now: at(3.7))
+        #expect(model.grab == nil && model.settings.dock.edge == .right)
+        land(model, from: 3.7)
+        #expect(!model.isAnythingOut && model.geometry.edge == .right)
+        // The late one does nothing more, and nor does a press that never moved.
+        model.grabEnded(at: CGPoint(x: 20, y: -500), now: at(5))
+        #expect(model.settings.dock.edge == .right)
+        let rect = place(model, at: 5)
+        model.grabBegan(at: CGPoint(x: rect.midX, y: rect.midY), now: at(5))
+        model.checkHold(isButtonDown: false, now: at(5.1))
+        model.checkHold(isButtonDown: false, now: at(5.5))
+        #expect(model.grab == nil && model.openMeter == nil)
+        // A circle held the same way goes back too.
+        let circle = try #require(model.bubbles.first).motion.restingPlace
+        model.pressBegan(on: model.bubbles[0].id, at: circle, now: at(6))
+        model.pressMoved(to: CGPoint(x: circle.x, y: circle.y + 20), now: at(6.1))
+        model.checkHold(isButtonDown: false, now: at(6.2))
+        #expect(model.press != nil)
+        model.checkHold(isButtonDown: false, now: at(6.6))
+        #expect(model.press == nil)
+    }
+
+    @Test("Held still before it is let go, it is put down and not thrown")
+    func putDown() throws {
+        let model = try island()
+        model.grabBegan(at: CGPoint(x: 756, y: -966), now: at(3))
+        for step in 1...10 { model.grabMoved(to: CGPoint(x: 756 + 30 * Double(step), y: -966 + 40 * Double(step)), now: at(3 + 0.01 * Double(step))) }
+        model.grabEnded(at: CGPoint(x: 1056, y: -566), now: at(4))
+        #expect(abs(try #require(model.flight).y.velocity(at: at(4))) < 1)
+    }
+
+    @Test("When its display goes away in mid-drag, the circles come out of it where it is now")
+    func circlesStartOver() throws {
+        let model = try island(displays: [mac, other])
+        model.grabBegan(at: CGPoint(x: 756, y: -966), now: at(3))
+        model.grabMoved(to: CGPoint(x: 2500, y: -500), now: at(3.2))
+        #expect(model.geometry.panelFrame == other.frame)
+        model.screens = { [mac] in [mac] }
+        model.placeIsland(now: at(3.3))
+        #expect(model.bubbles.count == 3)
+        for bubble in model.bubbles {
+            #expect(bubble.motion.isOut && bubble.motion.place(at: at(3.3)) == bubble.motion.restingPlace)
+        }
+    }
+
+    @Test("The notch can be picked up with no agent about")
+    func withNoAgents() throws {
+        let model = try island()
+        model.handle(["a", "b", "c"].map { .hook(HookEvent(kind: .claude, name: .sessionEnd, sessionID: $0)) }, now: at(1))
+        model.rebuild(now: at(4))
+        model.rebuild(now: at(8))
+        #expect(model.bubbles.isEmpty)
+        #expect(model.takesClicks(at: CGPoint(x: model.geometry.islandRect.midX, y: 10)))
+        drag(model, to: CGPoint(x: 60, y: 500), from: 9)
+        land(model, from: 9.8)
+        #expect(model.geometry.edge == .left)
+    }
+
     @Test("Real mouse events do the same, in a window that grows under the pointer")
     func mouseEvents() throws {
         // Out past every real display, since the window is a real one.
