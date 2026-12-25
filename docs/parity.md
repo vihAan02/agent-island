@@ -17,20 +17,20 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Let go of a chat that has been silent for three hours, if nothing would say that it crashed | Built |
 | When Claude needs you, sleep right away | Tested |
 | When Claude needs you, wait a while first, or stay awake until answered | Built |
-| Sleep through a usage limit, and wake for the reset | Built. The wake needs the lid helper installed |
+| Sleep through a usage limit, and wake for the reset | Tested with the lid closed and a made-up limit. A real one is still to come. The wake needs the lid helper installed |
 
 ## Lid helper
 
 | Feature | Status |
 |---|---|
-| Stay awake with the lid closed, on battery or on power | Built |
-| Survive plugging in and unplugging | Built |
-| Sleep 20 seconds after the end if the lid is still closed | Built |
+| Stay awake with the lid closed, on battery or on power | Tested, for a few minutes at a time |
+| Survive plugging in and unplugging | Tested |
+| Sleep 20 seconds after the end if the lid is still closed | Tested on battery |
 | Never sleep a plugged-in Mac that has an external display | Built |
-| Go back to normal sleep if the app quits, crashes, or hangs | Built |
+| Go back to normal sleep if the app quits, crashes, or hangs | Tested. Right away after a crash, and after 13 seconds for an app that hangs |
 | Put the Mac to sleep from the menu while the helper holds it awake | Built. Letting go first, and holding again after, are tested in a dry run |
-| Wake at a set time | Built |
-| Install, update, and remove | Built |
+| Wake at a set time | Tested with the lid closed, on battery |
+| Install, update, and remove | Tested for installing. Updating and removing are built |
 
 ## a. Sessions
 

@@ -89,7 +89,7 @@ It also does what a general keep-awake app does:
 
 While the helper holds the Mac awake, macOS also ignores **Sleep** in the Apple menu. Use **Put This Mac to Sleep** in Agent Island's menu instead. The sessions you switched on carry on when you wake the Mac. A timer ends, unless you turn off **Stop when I put this Mac to sleep** on the Awake page.
 
-> The lid helper has only been tested in a dry run so far. Keeping a closed Mac awake, and waking one for a usage limit, are still to be tried on a real Mac.
+> The lid helper has been tried on one MacBook, for a few minutes at a time: staying awake with the lid closed, going to sleep at the end, and waking for a made-up usage limit. A real usage limit, a whole night, and an external display are still to be tried.
 
 **What it asks permission for.** Nothing until you use a feature that needs it:
 
