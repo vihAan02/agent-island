@@ -51,6 +51,19 @@ struct IslandPane: View {
             }
 
             Section {
+                Picker("Show as", selection: $settings.meterStyle) {
+                    ForEach(MeterStyle.allCases) { Text($0.label) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Usage Meters")
+            } footer: {
+                Text(settings.meterStyle == .rings
+                     ? "While a card is open, the notch shows three small rings: 5 hours, 1 week, and context. Click one to unroll it into a bar with more detail."
+                     : "While a card is open, the notch shows three bars with their figures: 5 hours, 1 week, and context. Click one for more detail.")
+            }
+
+            Section {
                 Picker("Return on a card", selection: $settings.pasteSends) {
                     Text("Pastes and sends").tag(true)
                     Text("Only pastes").tag(false)

@@ -58,20 +58,40 @@ enum IslandLayout {
         }
     }
 
-    /// The card hangs under the menu bar, centred on its circle but kept on screen.
+    /// The card hangs under the menu bar, beneath the circles on its side and clear of the
+    /// notch, which reaches down next to it. `side` runs from 0, the left, to 1, the right.
     /// `details` runs from 0, folded, to 1, dropped down; it can pass 1 a little on its
     /// spring, and the card stretches with it.
-    static func cardRect(around x: CGFloat, geometry: NotchGeometry, details: Double) -> CGRect {
-        let size = ExpandedCard.size(details: details)
-        let rightmost = max(12, geometry.panelFrame.width - size.width - 12)
+    static func cardRect(side: Double, geometry: NotchGeometry, details: Double) -> CGRect {
+        let size = ExpandedCard.size(details: details), notch = geometry.notchRect
+        // On a narrow screen, it stays on the screen first.
+        let left = max(NotchGeometry.cardMargin, notch.minX - NotchGeometry.cardGap - size.width)
+        let right = min(geometry.panelFrame.width - NotchGeometry.cardMargin - size.width, notch.maxX + NotchGeometry.cardGap)
         // Clear of a swollen circle above it.
-        return CGRect(origin: CGPoint(x: min(max(x - size.width / 2, 12), rightmost), y: geometry.notchRect.maxY + 9), size: size)
+        return CGRect(origin: CGPoint(x: left + (right - left) * side, y: notch.maxY + NotchGeometry.cardGap), size: size)
+    }
+
+    /// The meters hang from the notch, exactly as wide as it is.
+    static func metersRect(_ style: MeterStyle, geometry: NotchGeometry, unfolded: [Double]) -> CGRect {
+        let notch = geometry.notchRect
+        return CGRect(x: notch.minX, y: notch.maxY, width: notch.width, height: NotchMeters.height(style, unfolded: unfolded))
     }
 }
 
 /// The card as it pours out of its circle.
 struct CardFrame: Equatable {
+    /// What one circle has on the card. There are two while the card turns from one
+    /// circle to another.
+    struct Face: Equatable, Identifiable {
+        var id: String
+        /// It comes into view, and into focus, as this goes to 1.
+        var clarity: Double
+        /// It slides in from the side its circle is on, and out the other way.
+        var shift: CGFloat
+    }
+
     var id: String
+    var faces: [Face]
     /// Where the full card goes.
     var full: CGRect
     /// How much of it there is so far, from the circle itself to all of it.
@@ -80,10 +100,15 @@ struct CardFrame: Equatable {
     /// 0 is the circle, 1 the full card; on a spring, so it can pass 1 a little.
     var openness: Double
     var details: Double
-    /// Its words come into view and into focus as it grows, and are gone the moment it closes.
-    var clarity: Double
-    /// It hangs clear of its circle, with edges of its own, once it has poured out.
-    var fluidity: Double { 1 - smoothstep(openness, from: 0.55, to: 0.95) }
+    /// It hangs clear of its circle, with edges of its own, once it has poured out. One that
+    /// turns to another circle takes a drop from that one too.
+    var fluidity: Double
+    /// How liquid it is with the notch, which it only is on its way across.
+    var crossing: Double
+
+    /// How much there is to see of what a turning card is turning to. What it turns away
+    /// from goes the same way, backwards.
+    static func arrival(_ turn: Double) -> Double { smoothstep(turn, from: 0.35, to: 1) }
 
     @MainActor
     init?(of model: IslandModel, circles: [CircleLayout], at now: Date) {
@@ -91,12 +116,53 @@ struct CardFrame: Equatable {
         self.id = id
         openness = model.cardOpenness.value(at: now)
         details = max(0, model.detailsOpenness.value(at: now))
-        clarity = model.expandedID == id ? pow(min(max((openness - 0.4) / 0.6, 0), 1), 2) : 0
-        full = IslandLayout.cardRect(around: circle.center.x, geometry: model.geometry, details: details)
-        let start = circle.rect, t = max(0, openness)
+        let side = model.cardSide.value(at: now), turn = model.cardTurn.value(at: now)
+        full = IslandLayout.cardRect(side: side, geometry: model.geometry, details: details)
+        crossing = min(1, max(0, 6 * side * (1 - side)))
+        let isTurning = !model.cardTurn.isSettled(at: now)
+        fluidity = max(1 - smoothstep(openness, from: 0.55, to: 0.95), isTurning ? sin(.pi * min(max(turn, 0), 1)) : 0)
+
+        // Its words come into view as it grows, and are gone the moment it closes.
+        let clarity = model.expandedID == id ? pow(min(max((openness - 0.4) / 0.6, 0), 1), 2) : 0
+        faces = [Face(id: id, clarity: clarity, shift: 0)]
+        let start = circle.rect.offsetBy(dx: model.cardStray.value(at: now), dy: 0)
+        if isTurning, let from = model.turningFrom {
+            let isFromTheRight = circles.first { $0.id == from.id }.map { $0.center.x > circle.center.x } ?? false
+            let slide: CGFloat = isFromTheRight ? -40 : 40
+            faces = [Face(id: from.id, clarity: clarity * from.clarity * Self.arrival(1 - turn), shift: -slide * turn),
+                     Face(id: id, clarity: clarity * Self.arrival(turn), shift: slide * (1 - turn))].filter { $0.clarity > 0.001 }
+        }
+        let t = max(0, openness)
         func blend(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
         visible = CGRect(x: blend(start.minX, full.minX), y: blend(start.minY, full.minY),
                          width: blend(start.width, full.width), height: blend(start.height, full.height))
         cornerRadius = start.width / 2 + (18 - start.width / 2) * min(t, 1)
+    }
+}
+
+/// The meters as they come down out of the notch, which they do along with the card.
+struct MetersFrame: Equatable {
+    /// The circle whose agent they are about.
+    var id: String
+    var style: MeterStyle
+    /// How far each one is unfolded.
+    var unfolded: [Double]
+    /// Where they go, and how much of that there is so far.
+    var full: CGRect
+    var visible: CGRect
+    var clarity: Double
+
+    @MainActor
+    init?(of model: IslandModel, card: CardFrame?, at now: Date) {
+        guard let card else { return nil }
+        id = card.id
+        style = model.meterStyle
+        unfolded = model.meterOpenness.map { max(0, $0.value(at: now)) }
+        full = IslandLayout.metersRect(style, geometry: model.geometry, unfolded: unfolded)
+        visible = full
+        visible.size.height *= max(0, card.openness)
+        // They are out of sight while the card passes over them, and back with the figures of
+        // whoever it went to.
+        clarity = smoothstep(card.openness, from: 0.45, to: 0.95) * (1 - card.crossing)
     }
 }

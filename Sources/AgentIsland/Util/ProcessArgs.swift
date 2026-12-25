@@ -8,6 +8,13 @@ import Darwin
 enum ProcessArgs {
     static func isAlive(pid: Int32) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
 
+    /// The program a process runs.
+    static func executable(pid: Int32) -> String? {
+        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
+        return path.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+    }
+
     /// The full argument list, or nil when the process is gone or not readable.
     static func arguments(pid: Int32) -> [String]? {
         var mib = [CTL_KERN, KERN_PROCARGS2, pid]

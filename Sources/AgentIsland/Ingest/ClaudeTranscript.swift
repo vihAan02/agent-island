@@ -29,6 +29,9 @@ enum ClaudeTranscript {
             switch object["subtype"] as? String {
             case "compact_boundary":
                 log(.note, "Conversation compacted")
+                if let left = (object["compactMetadata"] as? [String: Any])?["postTokens"] as? Int {
+                    signals.append(.context(ContextUse(tokens: left)))
+                }
                 signals.append(.commandFinished(SlashCommand.compact))
             case "local_command":
                 if let name = (object["commandRun"] as? [String: Any])?["command"] as? String {
@@ -47,6 +50,7 @@ enum ClaudeTranscript {
                 break
             }
             signals.append(.assistantActivity)
+            if let use = context(object["message"] as? [String: Any]) { signals.append(.context(use)) }
             for block in blocks {
                 switch block["type"] as? String {
                 case "text":
@@ -92,6 +96,13 @@ enum ClaudeTranscript {
             }
         }
         return (signals, at)
+    }
+
+    /// Everything that was sent to the model for this answer, which is what `/context` counts.
+    private static func context(_ message: [String: Any]?) -> ContextUse? {
+        guard let usage = message?["usage"] as? [String: Any] else { return nil }
+        let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
+        return tokens > 0 ? ContextUse(tokens: tokens, model: message?["model"] as? String) : nil
     }
 
     private static let requestRecord = Data(#"{"type":"api-"#.utf8)

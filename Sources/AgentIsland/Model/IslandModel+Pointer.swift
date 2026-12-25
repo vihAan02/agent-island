@@ -29,14 +29,23 @@ extension IslandModel {
     /// The open card's frame, once it has dropped down as far as it is going.
     var cardRect: CGRect? {
         bubbles.first { $0.id == expandedID }.map {
-            IslandLayout.cardRect(around: $0.motion.restingPlace.x, geometry: geometry, details: detailsOpen ? 1 : 0)
+            IslandLayout.cardRect(side: $0.side == .right ? 1 : 0, geometry: geometry, details: detailsOpen ? 1 : 0)
         }
+    }
+
+    /// What hangs from the notch while a card is open, the same way.
+    var metersRect: CGRect? {
+        expandedID == nil ? nil : IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: Meter.allCases.map { $0 == openMeter ? 1 : 0 })
+    }
+
+    private func isOnCard(_ point: CGPoint) -> Bool {
+        cardRect?.contains(point) == true || metersRect?.contains(point) == true
     }
 
     /// Whether the island should take a click at a point, rather than the menu bar or
     /// whatever else is underneath. A drag holds on to the pointer wherever it goes.
     func takesClicks(at point: CGPoint) -> Bool {
-        press?.center != nil || circle(at: point) != nil || cardRect?.contains(point) == true
+        press?.center != nil || circle(at: point) != nil || isOnCard(point)
     }
 
     // MARK: - Hovering
@@ -49,7 +58,7 @@ extension IslandModel {
         // A drag owns the pointer until it lets go.
         guard press?.center == nil else { return }
         let hovered = point.flatMap(circle(at:))
-        let peeking = point.map { hovered != nil || cardRect?.contains($0) == true || isAtNotch($0) } ?? false
+        let peeking = point.map { hovered != nil || isOnCard($0) || isAtNotch($0) } ?? false
         guard hovered != hoveredID || peeking != isPeeking else { return }
         (hoveredID, isPeeking) = (hovered, peeking)
         rebuild()

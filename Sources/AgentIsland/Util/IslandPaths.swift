@@ -7,6 +7,9 @@ enum IslandPaths {
     static let claudeSessions = home + "/.claude/sessions"
     static let claudeProjects = home + "/.claude/projects"
     static let claudeSettings = home + "/.claude/settings.json"
+    /// Where Claude Code keeps its list of models, and what it last heard about the plan.
+    static let claudeModels = home + "/.claude/cache/model-catalog"
+    static let claudeState = home + "/.claude.json"
 
     /// The Claude app's own settings.
     static let claudeDesktopConfig = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true)[0]

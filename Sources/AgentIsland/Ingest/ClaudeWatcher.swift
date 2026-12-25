@@ -20,18 +20,25 @@ final class ClaudeWatcher: @unchecked Sendable {
     /// Each live process, with a source that fires when it exits.
     private var processes: [Int32: (effort: EffortTier?, exit: DispatchSourceProcess)] = [:]
     private var reported: [ClaudeRegistryEntry] = []
+    private static let ownFolder = IslandPaths.resolved(IslandPaths.supportDirectory)
     /// Each followed session's transcript, and the other way around.
     private var transcripts: [String: String] = [:]
     private var sessions: [String: String] = [:]
+    private var models = ClaudeModels()
+    private var modelsReadAt = Date.distantPast
 
     init(list: String = IslandPaths.claudeSessions, emit: @escaping @Sendable ([AgentEvent]) -> Void) {
         self.list = list
         self.emit = emit
         follower = FileFollower(queue: queue) { [weak self] path, lines in
-            guard let session = self?.sessions[path] else { return }
+            guard let self, let session = sessions[path] else { return }
             emit(lines.flatMap { line in
                 let (signals, at) = ClaudeTranscript.read(line)
-                return signals.map { AgentEvent.claudeTranscript(sessionID: session, signal: $0, at: at) }
+                return signals.map { signal in
+                    var signal = signal
+                    if case .context(let use) = signal { signal = .context(self.models.fill(use)) }
+                    return AgentEvent.claudeTranscript(sessionID: session, signal: signal, at: at)
+                }
             })
         }
         queue.async { [weak self] in
@@ -49,12 +56,16 @@ final class ClaudeWatcher: @unchecked Sendable {
 
     /// Reads every registry file and reports the current picture, if it changed.
     private func scan() {
+        // The user can change a model's window at any time, though hardly ever does.
+        if Date().timeIntervalSince(modelsReadAt) > 60 { (models, modelsReadAt) = (ClaudeModels.read(), Date()) }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: list)) ?? []
         var current: [String: ClaudeRegistryEntry] = [:]
         // The `<pid>.<hash>.key` files next to them hold peer tokens.
         for name in names where name.hasSuffix(".json") {
             let data = FileManager.default.contents(atPath: list + "/" + name)
             guard var entry = data.flatMap(ClaudeRegistryEntry.decode) ?? files[name] else { continue }
+            // The app's own look at the plan is not a chat.
+            guard IslandPaths.resolved(entry.cwd) != Self.ownFolder else { continue }
             entry.isAlive = ProcessArgs.isAlive(pid: entry.pid)
             if entry.isAlive { entry.effort = process(entry.pid).effort }
             current[name] = entry

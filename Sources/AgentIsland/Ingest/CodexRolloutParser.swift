@@ -9,6 +9,8 @@ struct CodexRolloutParser {
     private(set) var threadID: String?
     /// A subagent's work rolls up into the thread that started it.
     private(set) var isSubagent = false
+    /// The model of the turn it is in.
+    private var model: String?
     /// For a `session_meta` with no id in it.
     var fallbackThreadID: String?
 
@@ -27,7 +29,12 @@ struct CodexRolloutParser {
             isSubagent = payload["parent_thread_id"] is String
             if !isSubagent { threadID = payload["id"] as? String ?? fallbackThreadID }
         }
-        guard let threadID, let kind = Self.kind(of: object["type"] as? String, payload, at: at) else { return [] }
+        if object["type"] as? String == "turn_context", let name = payload["model"] as? String { model = name }
+        guard let threadID, var kind = Self.kind(of: object["type"] as? String, payload, at: at) else { return [] }
+        if case .usage(var context?, let limits) = kind {
+            context.model = model
+            kind = .usage(context, limits)
+        }
         return [CodexEvent(threadID: threadID, kind: kind, at: at)]
     }
 
@@ -46,6 +53,7 @@ struct CodexRolloutParser {
                 sandbox: (payload["sandbox_policy"] as? [String: Any])?["type"] as? String ?? text("sandbox_policy")
             )
 
+        case ("event_msg", "token_count"): return usage(payload, at: at)
         case ("event_msg", "task_started"): return .taskStarted
         case ("event_msg", "task_complete"):
             // A turn that failed, on a usage limit for one, ends here too.
@@ -70,6 +78,25 @@ struct CodexRolloutParser {
         case ("response_item", "message"): return message(payload, at: at).map { .message($0) }
         default: return nil
         }
+    }
+
+    /// Codex writes down what it used after every answer, along with the plan's limits.
+    private static func usage(_ payload: [String: Any], at: Date) -> CodexEvent.Kind? {
+        let info = payload["info"] as? [String: Any]
+        let tokens = (info?["last_token_usage"] as? [String: Any])?["total_tokens"] as? Int
+        let size = info?["model_context_window"] as? Int
+        let context = tokens.map { ContextUse(tokens: $0, size: size, window: size) }
+
+        // Told apart by how long they are: some plans have only one of the two.
+        let windows = ["primary", "secondary"].compactMap { key -> UsageLimits.Window? in
+            guard let window = (payload["rate_limits"] as? [String: Any])?[key] as? [String: Any],
+                  let percent = window["used_percent"] as? Double, let minutes = window["window_minutes"] as? Double else { return nil }
+            return .init(used: min(max(percent / 100, 0), 1), resetsAt: (window["resets_at"] as? Double).map(Date.init(timeIntervalSince1970:)),
+                         length: minutes * 60)
+        }
+        let limits = windows.isEmpty ? nil : UsageLimits(fiveHours: windows.first { $0.length <= 86_400 },
+                                                         week: windows.first { $0.length > 86_400 }, readAt: at)
+        return context == nil && limits == nil ? nil : .usage(context, limits)
     }
 
     private static func json(_ text: String) -> [String: Any] {
