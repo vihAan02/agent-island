@@ -13,7 +13,7 @@ struct IslandContent: View, @MainActor Equatable {
     var body: some View {
         ZStack(alignment: .topLeading) {
             LiquidLayer(shape: shape).equatable()
-            if let meters, model.geometry.isVertical {
+            if let meters, meters.isIsland {
                 SideMeters(model: model, meters: meters)
                     .offset(x: meters.visible.minX, y: meters.visible.minY)
             } else if let meters, meters.clarity > 0, let session = model.sessionOnCard(meters.id) {
@@ -117,6 +117,7 @@ final class IslandView: NSView {
     @objc private func frame(link: CADisplayLink) {
         let now = Date()
         model.putAwayClosedCard(at: now)
+        model.landIsland(at: now)
         if hasNews {
             hasNews = false
             onNews()
@@ -139,7 +140,7 @@ final class IslandView: NSView {
         let layouts = IslandLayout.circles(of: model, at: now)
         let card = CardFrame(of: model, circles: layouts, at: now)
         let meters = MetersFrame(of: model, card: card, at: now)
-        let content = IslandContent(model: model, shape: LiquidShape(geometry: model.geometry, circles: layouts, card: card, meters: meters),
+        let content = IslandContent(model: model, shape: LiquidShape(geometry: model.geometry, circles: layouts, card: card, meters: meters, flight: FlightFrame(of: model, at: now)),
                                     card: card, meters: meters)
         if hosting.rootView != content {
             hosting.rootView = content
@@ -186,16 +187,34 @@ final class IslandView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         // A press on a circle is ours before any of SwiftUI's own views can have it.
         let point = stage.convert(point, from: superview)
-        return model.circle(at: point) != nil ? self : hosting.hitTest(point)
+        return model.circle(at: point) != nil || model.isOnIsland(point) ? self : hosting.hitTest(point)
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = stage.convert(event.locationInWindow, from: nil)
-        if let id = model.circle(at: point) { model.pressBegan(on: id, at: point) }
+        if let id = model.circle(at: point) {
+            model.pressBegan(on: id, at: point)
+        } else if model.isOnIsland(point) {
+            model.grabBegan(at: Self.desktopPoint(event))
+        }
     }
 
-    override func mouseDragged(with event: NSEvent) { model.pressMoved(to: stage.convert(event.locationInWindow, from: nil)) }
-    override func mouseUp(with event: NSEvent) { model.pressEnded(at: stage.convert(event.locationInWindow, from: nil)) }
+    /// Where the pointer is on the whole desktop, with y growing downward. A window that moves
+    /// along with the pointer is nothing to measure from.
+    private static func desktopPoint(_ event: NSEvent) -> CGPoint {
+        guard let point = event.cgEvent?.unflippedLocation else { return CGPoint(x: NSEvent.mouseLocation.x, y: -NSEvent.mouseLocation.y) }
+        return CGPoint(x: point.x, y: -point.y)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if model.grab != nil { return model.grabMoved(to: Self.desktopPoint(event)) }
+        model.pressMoved(to: stage.convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if model.grab != nil { return model.grabEnded(at: Self.desktopPoint(event)) }
+        model.pressEnded(at: stage.convert(event.locationInWindow, from: nil))
+    }
 
     /// The card's buttons and field work on the first click, without the app in front.
     private final class FirstClickHostingView: NSHostingView<IslandContent> {

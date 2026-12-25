@@ -64,9 +64,11 @@ Hovering over a circle makes it swell slightly; nothing else happens until you c
 
 New circles land next to the notch on the left and push the others outward. When the left side is full, new circles go to the right. You can change the starting side in the window's Island page.
 
-**On another display.** The island uses the display with a notch, or else the main one. A display you plug in has no notch, so there the island is a pill that floats just clear of the edge, like an iPhone's Dynamic Island. The circles come out of it the same way, and it opens up to show the meters. A Mac whose own display has no notch still gets one drawn.
+**On another display.** The island uses the display with a notch, or else the main one, until you drag it to another. When that display is unplugged it comes back to the Mac, and it returns with the display. A display you plug in has no notch, so there the island is a pill that floats just clear of the edge, like an iPhone's Dynamic Island. The circles come out of it the same way, and it opens up to show the meters. A Mac whose own display has no notch still gets one drawn.
 
-**At a side of the screen.** Under Position on the window's Island page, or in the menu bar menu, the island can sit at the left or right edge instead. There it is a small pill standing on end, no wider than one circle, with the agents' circles above and below it.
+**At a side of the screen.** Drag the island itself to the left or right edge, and it lives there from then on. It pulls out of the notch like a circle does, takes its circles along, and stands on end as it gets near a side. Drag it back to the top to have the notch again, or on to another display to keep it there. The window's Island page, under Position, and the menu bar menu have the same choice.
+
+At a side it is a small pill, no wider than one circle, with the agents' circles above and below it.
 - It always shows the three meters as rings: **5** for the 5 hours, **W** for the week, and **C** for the context of the agent whose card you opened last, or else of the one that was busy last.
 - **Click a ring** and the island opens into bars with their names and figures, and that meter says more. The circles move aside for it. Click the meter again, or anywhere else, to close it.
 - **Click a circle** and its card opens beside it. The card and the island are never open at the same time.

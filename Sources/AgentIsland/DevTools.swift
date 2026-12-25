@@ -402,6 +402,7 @@ enum DevTools {
             ("\(delay)s", await usage(after: 2 + delay) { $0.expand("claude:a", now: start.addingTimeInterval(2)) })
         })
         geometry = notched
+        await film(to: directory)
         await write("details", columns: 3, [
             ("a question", await card(details: true, [], ask: .questions(questions)) { $0.activity["claude:c"] = timeline }),
             ("a plan", await card(details: true, [], ask: .plan(plan)) { $0.activity["claude:c"] = timeline }),
@@ -418,6 +419,69 @@ enum DevTools {
         await renderMenuIcons(to: directory)
         await renderWindow(to: directory)
         NSApp.terminate(nil)
+    }
+
+    /// The island dragged out of the notch to the right edge, on to the left one, and back up:
+    /// frames for a film, 30 a second.
+    private static func film(to directory: String) async {
+        guard isWanted("film") else { return }
+        // Where it is dropped gets saved, and that is only for the film.
+        let suite = "film-\(getpid())"
+        guard let defaults = UserDefaults(suiteName: suite) else { return }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = IslandModel(settings: IslandSettings(defaults: defaults)), start = Date(), size = CGSize(width: 1512, height: 982)
+        let screen = IslandScreen(frame: CGRect(origin: .zero, size: size), visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 950),
+                                  notch: CGRect(x: 663.5, y: 0, width: 185, height: 32), isBuiltIn: true)
+        model.screens = { [screen] }
+        model.geometry = NotchGeometry(on: screen)
+        model.handle(["a", "b", "c"].map { hook($0, .userPromptSubmit) } + [registry([("a", "Fix the flaky test", .high), ("b", "Smart TV software", .max), ("c", "Port the parser", .ultra)])], now: start)
+        if let moved = model.arrangement.moving("claude:c", to: .right, at: 0) { model.arrangement = moved }
+        model.rebuild(now: start)
+        model.note(UsageLimits(fiveHours: .init(used: 0.42, resetsAt: start.addingTimeInterval(7900), length: UsageLimits.fiveHours),
+                               week: .init(used: 0.73, resetsAt: start.addingTimeInterval(140_000), length: UsageLimits.week), readAt: start), for: .claude)
+        let view = IslandView(model: model), window = NotchPanel()
+        window.contentView = view
+        view.link?.invalidate()
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+
+        /// Where the pointer is, by the time, and whether it is down.
+        let path: [(time: Double, point: CGPoint, isDown: Bool)] = [
+            (2.0, CGPoint(x: 756, y: 16), true), (2.5, CGPoint(x: 900, y: 260), true), (3.1, CGPoint(x: 1380, y: 420), true), (3.3, CGPoint(x: 1450, y: 430), false),
+            (5.0, CGPoint(x: 1488, y: 430), true), (5.6, CGPoint(x: 800, y: 600), true), (6.2, CGPoint(x: 90, y: 520), false),
+            (8.0, CGPoint(x: 24, y: 520), true), (8.6, CGPoint(x: 400, y: 260), true), (9.1, CGPoint(x: 720, y: 60), false), (11, .zero, false),
+        ]
+        var isDown = false
+        for frame in 0..<330 {
+            let time = Double(frame) / 30, now = start.addingTimeInterval(time)
+            if let next = path.firstIndex(where: { $0.time > time }), next > 0 {
+                let (from, to) = (path[next - 1], path[next]), t = smoothstep(time, from: from.time, to: to.time)
+                let point = CGPoint(x: from.point.x + (to.point.x - from.point.x) * t, y: from.point.y + (to.point.y - from.point.y) * t)
+                // The desktop has its origin at the bottom left of this display.
+                let desktop = CGPoint(x: point.x, y: point.y - size.height)
+                if from.isDown {
+                    if !isDown { model.grabBegan(at: desktop, now: now) } else { model.grabMoved(to: desktop, now: now) }
+                } else if isDown {
+                    model.grabEnded(at: CGPoint(x: from.point.x, y: from.point.y - size.height), now: now)
+                }
+                isDown = from.isDown
+            }
+            model.putAwayClosedCard(at: now)
+            model.landIsland(at: now)
+            let place = model.isAnythingOut ? model.geometry.panelFrame : model.geometry.compactFrame
+            window.setFrame(place.offsetBy(dx: -8000, dy: 0), display: false)
+            view.draw(at: now, scale: 2)
+            // Drawn 30 times a second, and filmed at 15.
+            guard frame % 2 == 0, let picture = await photograph(window),
+                  let context = CGContext(data: nil, width: 756, height: 491, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+            context.setFillColor(CGColor(gray: 0.6, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 756, height: 491))
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            // The notch is part of the screen, whatever is drawn.
+            context.fill(CGRect(x: 332, y: 475, width: 92, height: 16))
+            context.draw(picture, in: CGRect(x: place.minX / 2, y: place.minY / 2, width: place.width / 2, height: place.height / 2))
+            save(context.makeImage(), to: String(format: "%@/film-%03d.png", directory, frame), says: false)
+        }
     }
 
     /// Every menu bar icon, as it is in the menu bar right now, not drawn anew.
@@ -574,10 +638,10 @@ enum DevTools {
         return unsafeBitCast(symbol, to: Capture.self)(.null, onlyThisWindow, UInt32(window.windowNumber), withoutShadow)?.takeRetainedValue()
     }
 
-    private static func save(_ image: CGImage?, to path: String) {
+    private static func save(_ image: CGImage?, to path: String, says: Bool = true) {
         guard let image, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
         try? data.write(to: URL(fileURLWithPath: path))
-        print("wrote \(path)")
+        if says { print("wrote \(path)") }
     }
 
     private struct Sheet: View {

@@ -62,8 +62,8 @@ final class PanelController {
             if model.cardID == nil { panel.makeFirstResponder(nil) }
             panel.setFrame(wanted, display: false)
         }
-        // The rings at a side can be clicked with no circle there.
-        listen(!model.bubbles.isEmpty || model.geometry.isVertical)
+        // A pill can be picked up with no circle there.
+        listen(!model.bubbles.isEmpty || model.geometry.form == .pill)
         // A circle may have slid out from under a pointer that is holding still.
         pointerMoved()
     }
@@ -95,7 +95,7 @@ final class PanelController {
         let isNear = panel.frame.insetBy(dx: slack.x, dy: slack.y).contains(pointer)
         model.setPointer(isNear ? point : nil)
         // The menu bar gets every click that is not on a circle or the card.
-        let isOurs = isNear && model.takesClicks(at: point) || model.press != nil
+        let isOurs = isNear && model.takesClicks(at: point) || model.press != nil || model.grab != nil
         if panel.ignoresMouseEvents == isOurs { panel.ignoresMouseEvents = !isOurs }
     }
 }

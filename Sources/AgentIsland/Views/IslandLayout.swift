@@ -39,7 +39,7 @@ struct CircleLayout: Identifiable, Equatable {
 enum IslandLayout {
     @MainActor
     static func circles(of model: IslandModel, at now: Date) -> [CircleLayout] {
-        let geometry = model.geometry
+        let geometry = model.geometry, carried = FlightFrame(of: model, at: now)
         return model.bubbles.compactMap { bubble in
             guard let side = bubble.side, !bubble.motion.isHidden(at: now) else { return nil }
             var layout = CircleLayout(session: bubble.session, side: side, rank: bubble.rank, center: .zero,
@@ -50,7 +50,8 @@ enum IslandLayout {
             // Out of the notch wall, towards a place on springs of its own. One being
             // dragged is simply where it is.
             if held == nil { layout.progress = bubble.motion.progress.value(at: now) }
-            let start = geometry.slotOrigin(side: side)
+            // Into an island that is on its way, wherever that is.
+            let start = carried.map { CGPoint(x: $0.rect.midX, y: $0.rect.midY) } ?? geometry.slotOrigin(side: side)
             layout.center = CGPoint(x: start.x + (place.x - start.x) * layout.progress, y: start.y + (place.y - start.y) * layout.progress)
             // A swollen circle grows downwards rather than off the top of the screen.
             layout.center.y = max(layout.center.y, layout.diameter * layout.swell / 2 + 1)
@@ -173,10 +174,19 @@ struct MetersFrame: Equatable {
     var clarity: Double
     /// The same for the small rings of an island at a side.
     var ringClarity = 0.0
+    /// It is the whole island, rather than what hangs from it.
+    var isIsland = false
 
     @MainActor
     init?(of model: IslandModel, card: CardFrame?, at now: Date) {
         unfolded = model.meterOpenness.map { max(0, $0.value(at: now)) }
+        isIsland = model.geometry.isVertical || model.flight != nil
+        if let flight = FlightFrame(of: model, at: now) {
+            // The rings are there as soon as it stands on end.
+            (id, style, full, visible, clarity) = (model.islandSession.id, .bars, flight.rect, flight.rect, 0)
+            ringClarity = smoothstep(flight.rect.height, from: 45, to: 78)
+            return
+        }
         if model.geometry.isVertical {
             let openness = model.islandOpenness.value(at: now), island = model.geometry.islandRect
             (id, style) = (model.islandSession.id, .bars)
@@ -198,5 +208,19 @@ struct MetersFrame: Equatable {
         // They are out of sight while the card passes over them, and back with the figures of
         // whoever it went to.
         clarity = smoothstep(card.openness, from: 0.45, to: 0.95) * (1 - card.crossing)
+    }
+}
+
+/// The island on its way to another place, in the window that covers the display.
+struct FlightFrame: Equatable {
+    var rect: CGRect
+    /// The real notch, if that display has one.
+    var notch: NotchGeometry?
+
+    @MainActor
+    init?(of model: IslandModel, at now: Date) {
+        guard let flight = model.flight else { return nil }
+        rect = flight.rect(at: now).offsetBy(dx: -model.geometry.origin.x, dy: -model.geometry.origin.y)
+        notch = model.notchPassed
     }
 }

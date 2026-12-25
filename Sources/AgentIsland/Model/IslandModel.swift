@@ -60,6 +60,14 @@ final class IslandModel {
     @ObservationIgnored var isPeeking = false
     @ObservationIgnored var press: Press?
 
+    // Used by IslandModel+Flight.
+    @ObservationIgnored var grab: IslandGrab?
+    @ObservationIgnored var flight: IslandFlight?
+    /// The real notch of the display it is passing over, which it pulls out of and runs into.
+    @ObservationIgnored var notchPassed: NotchGeometry?
+    /// The displays there are, except in tests.
+    @ObservationIgnored var screens: @MainActor () -> [IslandScreen] = { IslandScreen.all }
+
     // Used by IslandModel+Replies.
     var asks: [String: PendingReply] = [:]
     var wakeChannels: [String: HookReplyChannel] = [:]
@@ -87,13 +95,24 @@ final class IslandModel {
     var lastOpened: String?
 
     /// Where the notch is. The panel sets it, and sets it again when screens change.
-    @ObservationIgnored var geometry = NotchGeometry.current() {
-        didSet {
-            guard geometry != oldValue else { return }
-            if geometry.edge != oldValue.edge { putAway() }
-            rebuild()
-        }
+    var geometry: NotchGeometry {
+        get { place }
+        set { move(to: newValue) }
     }
+    @ObservationIgnored private var place = NotchGeometry.current()
+
+    func move(to new: NotchGeometry, now: Date = Date()) {
+        let old = place
+        guard new != old else { return }
+        place = new
+        if new.edge != old.edge { putAway() }
+        // Its circles are still on their way in, and stay where they are on the screen.
+        if flight != nil {
+            for index in bubbles.indices { bubbles[index].motion.shift(dx: old.origin.x - new.origin.x, dy: old.origin.y - new.origin.y) }
+        }
+        rebuild(now: now)
+    }
+
     /// Which circles sit on which side, in order out from the notch.
     @ObservationIgnored var arrangement = IslandArrangement(capacity: NotchGeometry.maximumPerSide)
 
@@ -117,11 +136,9 @@ final class IslandModel {
 
     init(settings: IslandSettings) {
         self.settings = settings
-        geometry = .current(settings.dock)
+        place = .current(settings.dock)
     }
 
-    /// Puts the island where the settings want it, on whichever displays there are now.
-    func placeIsland() { geometry = .current(settings.dock) }
 
     // MARK: - Lifecycle
 
@@ -141,7 +158,7 @@ final class IslandModel {
         }
         settings.onChange = { [weak self] in
             self?.syncWatchers()
-            self?.placeIsland()
+            self?.placeIsland(flies: true)
             self?.rebuild()
         }
         awake.onTurn = { [weak self] in self?.tell($0) }
@@ -216,7 +233,7 @@ final class IslandModel {
         // Retiring or tucking slides a circle in; news, a peek, or switching tucking off
         // brings it back out.
         let placement = press?.preview ?? arrangement
-        let out = Set(visible.filter { session in
+        let out = flight != nil ? [] : Set(visible.filter { session in
             let isHeld = press?.id == session.id || expandedID == session.id
             return !session.isRetiring && placement.side(of: session.id) != nil && (isHeld
                 || !CircleMotion.shouldTuck(session, tuckAfter: settings.tucksAfter, isPeeking: isPeeking, now: now))
@@ -383,7 +400,7 @@ final class IslandModel {
     }
 
     /// Whether the island takes more than the strip its circles are in.
-    var isAnythingOut: Bool { cardID != nil || isIslandOut }
+    var isAnythingOut: Bool { cardID != nil || isIslandOut || flight != nil }
 
     /// Drops whatever is open at once, for an island that is somewhere else now.
     private func putAway() {
@@ -414,6 +431,7 @@ final class IslandModel {
 
     /// Whether the card, or the notch above it, still has somewhere to go.
     func isCardMoving(at now: Date) -> Bool {
+        if flight != nil { return true }
         let card = cardID == nil ? [] : [cardOpenness, detailsOpenness, cardSide, cardTurn, cardStray]
         return isAnythingOut && (card + [islandOpenness] + meterOpenness).contains { !$0.isSettled(at: now) }
     }

@@ -74,12 +74,31 @@ struct NotchGeometry: Equatable {
         self.init(screen: screen.frame, notch: island, form: screen.isBuiltIn ? .drawnNotch : .pill)
     }
 
+    /// How far a side's circles go, at most, which makes room for all of them, moved aside for
+    /// an open island.
+    private static let sideReach = SideMeters.openSize.height / 2 + CGFloat(maximumPerSide) * (sideDiameter + gap) + 6
+
+    /// How far along a side the island is with its centre this far down the screen.
+    static func along(_ center: CGFloat, on screen: IslandScreen) -> Double {
+        let space = screen.visibleFrame, room = space.height - sideReach * 2
+        return room <= 0 ? 0.5 : min(max((center - (screen.frame.maxY - space.maxY) - sideReach) / room, 0), 1)
+    }
+
+    /// The top left corner of the window on the whole desktop, with y growing downward.
+    var origin: CGPoint { CGPoint(x: panelFrame.minX, y: -panelFrame.maxY) }
+
+    /// The same island in the same place, in a window as large as this.
+    func covering(_ frame: CGRect) -> NotchGeometry {
+        var copy = self
+        copy.panelFrame = frame
+        copy.islandRect = islandRect.offsetBy(dx: origin.x - copy.origin.x, dy: origin.y - copy.origin.y)
+        return copy
+    }
+
     /// Beside the Dock, if that is at the same edge.
     private init(side: IslandEdge, along: Double, on screen: IslandScreen) {
         let space = screen.visibleFrame, diameter = Self.sideDiameter, island = CGSize(width: diameter, height: SideMeters.length)
-        // Both ends always have room for all their circles, moved aside for an open island.
-        let reach = SideMeters.openSize.height / 2 + CGFloat(Self.maximumPerSide) * (diameter + Self.gap) + 6
-        let center = (reach * 2 >= space.height ? space.height / 2 : reach + (space.height - reach * 2) * min(max(along, 0), 1)).rounded()
+        let reach = Self.sideReach, center = (reach * 2 >= space.height ? space.height / 2 : reach + (space.height - reach * 2) * min(max(along, 0), 1)).rounded()
         let width = Self.edgeGap + diameter + Self.cardGap + ExpandedCard.size(details: 0).width + Self.cardMargin, height = min(500, space.height)
         let top = min(max(0, center - height / 2), space.height - height).rounded()
         panelFrame = CGRect(x: side == .left ? space.minX : space.maxX - width, y: space.maxY - top - height, width: width, height: height)
