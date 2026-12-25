@@ -103,6 +103,7 @@ enum DevTools {
         let geometry = model.geometry
         print("notch \(geometry.notchRect) \(geometry.hasRealNotch ? "real" : "made up"), circles \(Int(geometry.circleDiameter))pt, panel \(geometry.panelFrame)")
         print("hook socket: \(IslandPaths.socketPath)\nclaude hooks: \(AppEnvironment.shared.hooks.state(for: .claude))")
+        print("lid \(LidWatch {}.isClosed ? "closed" : "open"), \(LidWatch.hasOtherDisplay ? "another display connected" : "no other display")")
         var last: [String] = []
         let start = Date()
         var keepsAwake = CommandLine.arguments.contains("--keep-awake")
@@ -269,6 +270,11 @@ enum DevTools {
         // These pictures get published, and the real list says what runs on this Mac.
         RunningApps.sample = [.init(id: "com.apple.FinalCut", name: "Final Cut Pro"), .init(id: "com.apple.iWork.Keynote", name: "Keynote")]
         model.keepAwake(.date(Date() + 3600))
+        // For the pictures only: the settings of whoever runs this stay as they are.
+        let own = (model.settings.awakeWithDisplayOn, model.settings.awakeSaverAfter, model.settings.awakeSaverExceptions)
+        defer { (model.settings.awakeWithDisplayOn, model.settings.awakeSaverAfter, model.settings.awakeSaverExceptions) = own }
+        (model.settings.awakeWithDisplayOn, model.settings.awakeSaverAfter) = (true, 600)
+        model.settings.awakeSaverExceptions = ["com.apple.QuickTimePlayerX": "QuickTime Player"]
         SleepBlockers.sample = [.init(id: 1, name: "Music", reasons: ["Playing"]), .init(id: 2, name: "backupd", reasons: ["Backing up"])]
         let menu = NSHostingMenu(rootView: IslandMenu(model: model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper))
         try? outline(menu).write(toFile: "\(directory)/menu.txt", atomically: true, encoding: .utf8)

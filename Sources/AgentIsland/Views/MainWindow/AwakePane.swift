@@ -55,12 +55,13 @@ struct AwakePane: View {
             Section {
                 slider("Stop at", value: Binding { Double(settings.awakeBatteryFloor) } set: { settings.awakeBatteryFloor = Int($0) }, in: 5...50, step: 5, unit: "%")
                 Toggle("Stop in Low Power Mode", isOn: $settings.awakeStopsInLowPower)
-                Toggle("Keep the display on too", isOn: $settings.awakeWithDisplayOn)
             } header: {
-                Text("Battery and display")
+                Text("Battery")
             } footer: {
                 Text("On battery, the Mac may sleep once its charge is this low. It may always sleep when macOS says it is too hot.")
             }
+
+            displaySection
 
             Section {
                 if blockers.isEmpty { Text("Nothing else").foregroundStyle(.secondary) }
@@ -89,6 +90,38 @@ struct AwakePane: View {
         .onAppear {
             blockers = SleepBlockers.current()
             helper.refresh()
+        }
+    }
+
+    private var displaySection: some View {
+        Section {
+            Toggle("Keep the display on too", isOn: $settings.awakeWithDisplayOn)
+            if settings.awakeWithDisplayOn {
+                Picker("Screen saver", selection: $settings.awakeSaverAfter) {
+                    Text("Never").tag(0.0)
+                    ForEach([1, 2, 5, 10, 20, 30, 60], id: \.self) { Text("After \($0) min").tag(Double($0) * 60) }
+                }
+                if settings.awakeSaverAfter > 0 {
+                    ForEach(settings.awakeSaverExceptions.sorted { $0.value < $1.value }, id: \.key) { app in
+                        LabeledContent("Not while \(app.value) is in front") {
+                            Button("Remove", systemImage: "minus.circle") { settings.awakeSaverExceptions[app.key] = nil }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                    Menu("Add an App to Leave Alone") {
+                        ForEach(RunningApps.all.filter { settings.awakeSaverExceptions[$0.id] == nil }) { app in
+                            Button(app.name) { settings.awakeSaverExceptions[app.id] = app.name }
+                        }
+                    }
+                    .fixedSize()
+                }
+            }
+            Toggle("Turn the built-in display off when the lid closes", isOn: $settings.awakeDarkensLid)
+        } header: {
+            Text("Display")
+        } footer: {
+            Text("The display normally turns off by itself while the Mac stays awake. With another display connected, closing the lid leaves both alone.")
         }
     }
 

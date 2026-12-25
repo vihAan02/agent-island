@@ -24,13 +24,14 @@ final class AwakeController {
     @ObservationIgnored private var onChange: @MainActor @Sendable () -> Void = {}
     @ObservationIgnored private var hold: PowerHold?
     @ObservationIgnored private var limits: PowerLimits?
+    @ObservationIgnored private var lidWatch: LidWatch?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     private static let storageKey = "awakeSessions"
 
     // MARK: - Lifecycle
 
     /// Brings back the sessions switched on when the app last ran. `onChange` is called when
-    /// the battery, the heat, or a wake from sleep calls for another look.
+    /// the battery, the heat, the lid, or a wake from sleep calls for another look.
     func start(settings: IslandSettings, onChange: @escaping @MainActor @Sendable () -> Void) {
         sessions = SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey))
         // Its chat gets time to be found again.
@@ -40,6 +41,7 @@ final class AwakeController {
         if !isOn("timer"), let end = settings.awakeAtLaunch.end(from: Date()) { turnOn(end) }
         self.onChange = onChange
         limits = PowerLimits(onChange: onChange)
+        lidWatch = LidWatch(onChange: onChange)
         hold = PowerHold { [weak self] date in
             Task { @MainActor in
                 self?.wakeSet = date
@@ -164,9 +166,13 @@ final class AwakeController {
             save()
         }
         if new != verdict { verdict = new }
-        hold?.set(new.isHolding && !isSentToSleep ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
+        let isHeld = new.isHolding && !isSentToSleep, isDark = settings.awakeDarkensLid && lidWatch?.isDark == true
+        hold?.set(isHeld ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
                                                  withLidClosed: settings.awakeWithLidClosed && PowerHelper.isInstalled,
-                                                 withDisplayOn: settings.awakeWithDisplayOn) : nil)
+                                                 withDisplayOn: settings.awakeWithDisplayOn && !isDark) : nil)
+        // A screen that may go off by itself needs no help with its screen saver.
+        let saverAfter = settings.awakeWithDisplayOn && settings.awakeSaverAfter > 0 ? settings.awakeSaverAfter : nil
+        hold?.setScreen(isHeld ? ScreenCare.Want(saverAfter: saverAfter, exceptions: Set(settings.awakeSaverExceptions.keys), isDark: isDark) : nil)
         // After the hold, which has to take over from the wake before it is forgotten.
         // Once the helper is gone, so is the wake it had set.
         if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) } else if wakeSet != nil { hold?.setWake(nil) }

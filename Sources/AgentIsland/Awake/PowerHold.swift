@@ -16,6 +16,11 @@ final class PowerHold {
     /// would stop the reminders to the helper.
     private var activity: NSObjectProtocol?
 
+    private let screen = ScreenCare()
+
+    /// How to look after the screen meanwhile, or nil when nothing is held.
+    func setScreen(_ want: ScreenCare.Want?) { screen.set(want) }
+
     init(onWakeSet: @escaping @Sendable (Date?) -> Void, onLidChange: @escaping @Sendable (PowerHelperLink.State) -> Void) {
         link = PowerHelperLink(onWakeSet: onWakeSet, onChange: onLidChange)
     }

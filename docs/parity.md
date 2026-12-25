@@ -42,11 +42,19 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Time left in the menu bar | Built |
 | End when the Mac is put to sleep, or on switching users | Built |
 
+## b. Display
+
+| Feature | Status |
+|---|---|
+| Keep the display on, or let it turn off | Tested |
+| Start the screen saver on a display that is kept on | Built |
+| Leave chosen apps alone while they are in front | Built |
+| Turn the built-in display off when the lid closes | Built |
+
 ## Still to come
 
 | Group | Status |
 |---|---|
-| b. Display: screen saver, app exceptions, built-in display off under a closed lid | Missing. Keeping the display on is built |
 | c. Safety: a chosen heat level | Missing. The battery limit is tested, and Low Power Mode is built |
 | d. Triggers from the Mac | Missing |
 | e. Triggers from apps | Missing |
