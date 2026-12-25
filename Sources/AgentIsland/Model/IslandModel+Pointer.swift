@@ -69,12 +69,12 @@ extension IslandModel {
     /// without the island tucking them away underneath it.
     private func isAtNotch(_ point: CGPoint) -> Bool {
         let reach = geometry.circleDiameter
-        var (left, right) = (geometry.notchRect.minX - reach, geometry.notchRect.maxX + reach)
+        var (left, right) = (geometry.islandRect.minX - reach, geometry.islandRect.maxX + reach)
         for bubble in bubbles where isPeeking && bubble.side != nil {
             left = min(left, bubble.motion.restingPlace.x - reach)
             right = max(right, bubble.motion.restingPlace.x + reach)
         }
-        return (left...right).contains(point.x) && (0...geometry.notchRect.maxY + 4).contains(point.y)
+        return (left...right).contains(point.x) && (0...geometry.islandRect.maxY + 4).contains(point.y)
     }
 
     // MARK: - Pressing and dragging
@@ -147,7 +147,7 @@ extension IslandModel {
         var x = point.x + press.grab.dx
         if x < low { x = low - 10 * tanh((low - x) / 30) }
         if x > high { x = high + 10 * tanh((x - high) / 30) }
-        let rest = geometry.notchRect.midY
+        let rest = geometry.islandRect.midY
         return CGPoint(x: x, y: rest + 9 * tanh((point.y + press.grab.dy - rest) / 28))
     }
 

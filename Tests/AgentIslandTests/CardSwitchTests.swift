@@ -9,7 +9,7 @@ import Testing
 @MainActor
 struct CardSwitchTests {
     private let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),
-                                         notch: CGRect(x: 663.5, y: 0, width: 185, height: 32), hasRealNotch: true)
+                                         notch: CGRect(x: 663.5, y: 0, width: 185, height: 32), form: .realNotch)
     private let start = Date()
     private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
 
@@ -62,7 +62,7 @@ struct CardSwitchTests {
         try click("a", in: model, at: 3)
         try click("c", in: model, at: 6)
         let places = try stride(from: 6, through: 8, by: 1.0 / 60).map { try card(model, at: $0).visible }
-        #expect(places.first!.maxX < geometry.notchRect.minX && places.last!.minX > geometry.notchRect.maxX)
+        #expect(places.first!.maxX < geometry.islandRect.minX && places.last!.minX > geometry.islandRect.maxX)
         #expect(zip(places, places.dropFirst()).allSatisfy { abs($1.minX - $0.minX) < 60 }, "no jumps")
         #expect(places.allSatisfy { abs($0.width - 320) < 0.5 }, "it never folds up on the way")
         #expect(try card(model, at: 6).crossing == 0)
@@ -94,7 +94,7 @@ struct CardSwitchTests {
         try click("a", in: model, at: 3)
         model.arrangement = try #require(model.arrangement.moving("claude:a", to: .right, at: 0))
         model.rebuild(now: at(6))
-        #expect(try card(model, at: 6).visible.maxX < geometry.notchRect.minX, "without a jump")
+        #expect(try card(model, at: 6).visible.maxX < geometry.islandRect.minX, "without a jump")
         #expect(try card(model, at: 8).visible == model.cardRect, "clicks are taken where it is drawn")
 
         // Closed, dropped on the other side, and clicked again before it has folded away.
@@ -329,7 +329,7 @@ struct CardSwitchTests {
         try await clicks.send(to: CGPoint(x: meters.midX, y: meters.minY + 50))
         #expect(model.openMeter == nil, "on what it says, to roll it up again")
         #expect(model.expandedID == "claude:a", "the card stays")
-        #expect(!model.takesClicks(at: CGPoint(x: geometry.notchRect.maxX + 60, y: 60)), "nothing there, so nothing taken")
+        #expect(!model.takesClicks(at: CGPoint(x: geometry.islandRect.maxX + 60, y: 60)), "nothing there, so nothing taken")
     }
 
     @Test("Real clicks on the bars unfold them too")

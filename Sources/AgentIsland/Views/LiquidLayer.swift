@@ -36,19 +36,21 @@ struct LiquidShape: Equatable {
     init(geometry: NotchGeometry, circles layouts: [CircleLayout], card: CardFrame?, meters: MetersFrame? = nil) {
         let layouts = layouts.filter { $0.progress > 0.01 }
         // Only as tall as it needs to be.
-        size = CGSize(width: geometry.panelFrame.width, height: max(geometry.notchRect.height + 16, (card?.visible.maxY ?? 0) + 8, (meters?.visible.maxY ?? 0) + 8).rounded())
-        notch = geometry.notchPath(hanging: ((meters?.visible.height ?? 0) * 4).rounded() / 4)
+        size = CGSize(width: geometry.panelFrame.width, height: max(geometry.islandRect.maxY + 16, (card?.visible.maxY ?? 0) + 8, (meters?.visible.maxY ?? 0) + 8).rounded())
+        notch = geometry.outline(hanging: ((meters?.visible.height ?? 0) * 4).rounded() / 4)
         circles = layouts.map { Self.round($0.rect) }
         self.card = card.map { Body(rect: Self.round($0.visible), cornerRadius: $0.cornerRadius) }
 
-        // The bezel above the screen is as black as the notch, and flows with it.
-        let top = geometry.notchRect.insetBy(dx: -6, dy: 0)
         var wall = notch
-        wall.addRect(CGRect(x: top.minX, y: -30, width: top.width, height: 30))
+        if geometry.form != .pill {
+            // The bezel above the screen is as black as the notch, and flows with it.
+            let top = geometry.islandRect.insetBy(dx: -6, dy: 0)
+            wall.addRect(CGRect(x: top.minX, y: -30, width: top.width, height: 30))
+        }
 
         for (index, circle) in layouts.enumerated() {
             let rect = circles[index], disc = Path(ellipseIn: rect)
-            join(disc, rect, wall, geometry.notchRect, circle.fluidity)
+            join(disc, rect, wall, geometry.islandRect, circle.fluidity)
             for (neighbour, other) in zip(layouts, circles).dropFirst(index + 1) {
                 join(disc, rect, Path(ellipseIn: other), other, circle.fluidity(with: neighbour))
             }

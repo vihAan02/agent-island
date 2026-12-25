@@ -10,7 +10,7 @@ import Testing
 struct LiquidTests {
     /// A 14-inch MacBook Pro, whose notch starts half way between two points.
     private let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),
-                                         notch: CGRect(x: 663.5, y: 0, width: 185, height: 32), hasRealNotch: true)
+                                         notch: CGRect(x: 663.5, y: 0, width: 185, height: 32), form: .realNotch)
     private let start = Date()
     private func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
 
@@ -30,11 +30,11 @@ struct LiquidTests {
     func notchIsWhereItIs() {
         #expect(geometry.panelFrame.minX == geometry.panelFrame.minX.rounded())
         #expect(geometry.panelFrame.width == geometry.panelFrame.width.rounded())
-        #expect(geometry.panelFrame.minX + geometry.notchRect.minX == 663.5)
-        let bounds = geometry.notchPath.boundingRect
+        #expect(geometry.panelFrame.minX + geometry.islandRect.minX == 663.5)
+        let bounds = geometry.outline().boundingRect
         #expect(abs(bounds.maxY - 32) < 0.1, "level with the bottom of the notch")
         #expect(abs(bounds.minX + geometry.panelFrame.minX - 656.69) < 0.01, "its flare, as macOS has it")
-        #expect(abs(bounds.midX - geometry.notchRect.midX) < 0.01)
+        #expect(abs(bounds.midX - geometry.islandRect.midX) < 0.01)
     }
 
     @Test("Nothing flows once everyone is in place, even with every place taken and a card open")
@@ -56,7 +56,7 @@ struct LiquidTests {
         let circle = model.bubbles[0], from = circle.motion.restingPlace
         model.pressBegan(on: circle.id, at: from, now: at(3))
         #expect(shape(model, at: at(3)).necks.isEmpty)
-        let wall = CGPoint(x: from.x < geometry.notchRect.midX ? geometry.notchRect.minX - 10 : geometry.notchRect.maxX + 10, y: from.y)
+        let wall = CGPoint(x: from.x < geometry.islandRect.midX ? geometry.islandRect.minX - 10 : geometry.islandRect.maxX + 10, y: from.y)
         model.pressMoved(to: wall, now: at(3.1))
         #expect(!shape(model, at: at(3.1)).necks.isEmpty)
         model.pressEnded(at: wall, now: at(3.2))
@@ -75,7 +75,7 @@ struct LiquidTests {
 
     @Test("Even at its most liquid, black only spreads into the gap between two bodies")
     func spreadsOnlyIntoTheGap() throws {
-        let wall = geometry.notchRect.minX
+        let wall = geometry.islandRect.minX
         var circle = CircleLayout(session: AgentSession(id: "s", kind: .claude, now: start), side: .left, rank: 0,
                                   center: CGPoint(x: wall - 18, y: 16), diameter: 28, progress: 1, swell: 1)
         circle.travel = 1
@@ -107,7 +107,7 @@ struct LiquidTests {
                                   diameter: geometry.circleDiameter, progress: progress, swell: 1)
         let picture = try pixels(LiquidShape(geometry: geometry, circles: [circle], card: nil))
         // The thinnest black between the middle of the circle and the notch.
-        let columns = Int(circle.center.x * 2)..<Int(geometry.notchRect.minX * 2)
+        let columns = Int(circle.center.x * 2)..<Int(geometry.islandRect.minX * 2)
         let thinnest = columns.map { x in (16..<picture.height).count { picture.alpha(x, $0) > 127 } }.min() ?? 0
         #expect(abs(Double(thinnest) / 2 / circle.diameter - share) < 0.15, "\(Double(thinnest) / 2) points")
     }
