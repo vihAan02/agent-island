@@ -71,6 +71,11 @@ install)
     user="${SUDO_UID:-$(id -u)}"
     [[ "$user" != 0 ]] || { echo "Run this as the user the helper is for, not as root." >&2; exit 1; }
     as_root root-install "$source" "$user" "$(checksum "$source")"
+    # launchd has it listening a moment after it was told to.
+    for _ in {1..50}; do
+        "$binary" status >/dev/null 2>&1 && break
+        sleep 0.1
+    done
     "$binary" status
     ;;
 
