@@ -70,7 +70,7 @@ New circles land next to the notch on the left and push the others outward. When
 - It always shows the three meters as rings: **5** for the 5 hours, **W** for the week, and **C** for the context of the agent whose card you opened last, or else of the one that was busy last.
 - **Click a ring** and the island opens into bars with their names and figures, and that meter says more. The circles move aside for it. Click the meter again, or anywhere else, to close it.
 - **Click a circle** and its card opens beside it. The card and the island are never open at the same time.
-- Since the rings are always there, the Claude plan's figures are looked up every ten minutes while Claude works, and every two while a card or the island is open.
+- Since the rings are always there, the Claude plan's figures are looked up every ten minutes while Claude works, and every two while a card or the island is open. If none are known yet, it tries three times and then waits until Claude works.
 
 ## Keeping your Mac awake
 
