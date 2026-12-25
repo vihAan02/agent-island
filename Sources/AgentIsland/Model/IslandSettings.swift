@@ -33,6 +33,28 @@ final class IslandSettings {
     /// How the meters under the notch look. A card that is already open keeps what it has.
     var meterStyle: MeterStyle { didSet { save(meterStyle.rawValue, "meterStyle") } }
 
+    // Keeping the Mac awake.
+    var awakeWhenNeeded: AwakePolicy.WhenNeeded { didSet { save(awakeWhenNeeded.rawValue, "awakeWhenNeeded") } }
+    var awakeWait: TimeInterval { didSet { save(awakeWait, "awakeWait") } }
+    var awakeWithLidClosed: Bool { didSet { save(awakeWithLidClosed, "awakeWithLidClosed") } }
+    var awakeWithDisplayOn: Bool { didSet { save(awakeWithDisplayOn, "awakeWithDisplayOn") } }
+    /// The charge, in percent, at which the Mac may sleep whatever else is going on.
+    var awakeBatteryFloor: Int { didSet { save(awakeBatteryFloor, "awakeBatteryFloor") } }
+    var awakeStopsInLowPower: Bool { didSet { save(awakeStopsInLowPower, "awakeStopsInLowPower") } }
+    var awakeHeatLimit: Heat { didSet { save(awakeHeatLimit.rawValue, "awakeHeatLimit") } }
+    /// Start the screen saver after this long, on a display that is kept on. 0 for never.
+    var awakeSaverAfter: TimeInterval { didSet { save(awakeSaverAfter, "awakeSaverAfter") } }
+    /// The apps it leaves alone, by bundle id, with their names.
+    var awakeSaverExceptions: [String: String] { didSet { save(awakeSaverExceptions, "awakeSaverExceptions") } }
+    var awakeDarkensLid: Bool { didSet { save(awakeDarkensLid, "awakeDarkensLid") } }
+    var awakeAtLaunch: LaunchTimer { didSet { save(awakeAtLaunch.rawValue, "awakeAtLaunch") } }
+    var awakeShowsTime: Bool { didSet { save(awakeShowsTime, "awakeShowsTime") } }
+    // What ends a timer early. A session is only ever ended by its chat.
+    var awakeEndsOnSleep: Bool { didSet { save(awakeEndsOnSleep, "awakeEndsOnSleep") } }
+    var awakeEndsOnUserSwitch: Bool { didSet { save(awakeEndsOnUserSwitch, "awakeEndsOnUserSwitch") } }
+    /// Let the Mac sleep until a usage limit resets.
+    var awakeSleepsAtLimit: Bool { didSet { save(awakeSleepsAtLimit, "awakeSleepsAtLimit") } }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         watchClaude = defaults.object(forKey: "watchClaude") as? Bool ?? true
@@ -43,6 +65,21 @@ final class IslandSettings {
         newCircleSide = defaults.string(forKey: "newCircleSide").flatMap(IslandSide.init) ?? .left
         pasteSends = defaults.object(forKey: "pasteSends") as? Bool ?? true
         meterStyle = defaults.string(forKey: "meterStyle").flatMap(MeterStyle.init) ?? .rings
+        awakeWhenNeeded = defaults.string(forKey: "awakeWhenNeeded").flatMap(AwakePolicy.WhenNeeded.init) ?? .wait
+        awakeWait = defaults.object(forKey: "awakeWait") as? Double ?? 1800
+        awakeWithLidClosed = defaults.object(forKey: "awakeWithLidClosed") as? Bool ?? true
+        awakeWithDisplayOn = defaults.object(forKey: "awakeWithDisplayOn") as? Bool ?? false
+        awakeBatteryFloor = defaults.object(forKey: "awakeBatteryFloor") as? Int ?? 15
+        awakeStopsInLowPower = defaults.object(forKey: "awakeStopsInLowPower") as? Bool ?? false
+        awakeHeatLimit = (defaults.object(forKey: "awakeHeatLimit") as? Int).flatMap(Heat.init) ?? .hot
+        awakeSaverAfter = defaults.object(forKey: "awakeSaverAfter") as? Double ?? 0
+        awakeSaverExceptions = defaults.dictionary(forKey: "awakeSaverExceptions") as? [String: String] ?? [:]
+        awakeDarkensLid = defaults.object(forKey: "awakeDarkensLid") as? Bool ?? true
+        awakeAtLaunch = defaults.string(forKey: "awakeAtLaunch").flatMap(LaunchTimer.init) ?? .off
+        awakeShowsTime = defaults.object(forKey: "awakeShowsTime") as? Bool ?? false
+        awakeEndsOnSleep = defaults.object(forKey: "awakeEndsOnSleep") as? Bool ?? true
+        awakeEndsOnUserSwitch = defaults.object(forKey: "awakeEndsOnUserSwitch") as? Bool ?? false
+        awakeSleepsAtLimit = defaults.object(forKey: "awakeSleepsAtLimit") as? Bool ?? true
     }
 
     func isWatching(_ kind: AgentKind) -> Bool { kind == .claude ? watchClaude : watchCodex }
@@ -50,8 +87,30 @@ final class IslandSettings {
     /// How long news stays out before its circle tucks away, or nil when it never does.
     var tucksAfter: TimeInterval? { visibility == .popThenTuck ? tuckAfter : nil }
 
+    var awakePolicy: AwakePolicy {
+        AwakePolicy(whenNeeded: awakeWhenNeeded, neededWait: awakeWait, batteryFloor: awakeBatteryFloor, stopsInLowPowerMode: awakeStopsInLowPower,
+                    heatLimit: awakeHeatLimit, sleepsAtLimit: awakeSleepsAtLimit)
+    }
+
     private func save(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)
         onChange()
+    }
+}
+
+/// The timer to start whenever the app does.
+enum LaunchTimer: String, CaseIterable, Identifiable {
+    case off, halfHour, hour, twoHours, fiveHours, forever
+    var id: Self { self }
+
+    func end(from now: Date) -> AwakeSession.End? {
+        switch self {
+        case .off: nil
+        case .halfHour: .date(now + 1800)
+        case .hour: .date(now + 3600)
+        case .twoHours: .date(now + 7200)
+        case .fiveHours: .date(now + 18000)
+        case .forever: .never
+        }
     }
 }

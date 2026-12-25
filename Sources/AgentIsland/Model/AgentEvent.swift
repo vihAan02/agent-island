@@ -59,6 +59,8 @@ struct HookEvent: Sendable, Equatable {
     var message: String?
     var notificationType: String?
     var errorText: String?
+    /// The same as Claude's own code for it, such as `rate_limit`. Only on a failed turn.
+    var errorCode: String?
     var isInterrupt = false
     /// The slash command a prompt runs, if it runs one.
     var commandName: String?
@@ -76,6 +78,10 @@ struct HookEvent: Sendable, Equatable {
     /// work when they finish, and everything else, such as a dev server.
     var backgroundAgents = 0
     var backgroundTasks = 0
+    /// How many of those tasks are plain shell commands, and what else is still to come.
+    /// Set only when a turn ends.
+    var backgroundShells = 0
+    var wakeups: [Wakeup] = []
     var env: [String: String] = [:]
     /// All that the model can hold, in tokens.
     var contextSize: Int?
@@ -127,6 +133,7 @@ struct HookEvent: Sendable, Equatable {
 
         // A failed turn names its error as a code, like `rate_limit`.
         let error = text(payload["error"]), details = text(payload["error_details"])
+        if name == .stopFailure { hook.errorCode = error }
         hook.errorText = name == .stopFailure
             ? details ?? error.map { $0.prefix(1).uppercased() + $0.dropFirst().replacing("_", with: " ") }
             : error ?? details
@@ -137,7 +144,11 @@ struct HookEvent: Sendable, Equatable {
                 hook.backgroundAgents += 1
             } else {
                 hook.backgroundTasks += 1
+                if text(task["type"]) == "shell" { hook.backgroundShells += 1 }
             }
+        }
+        hook.wakeups = (payload["session_crons"] as? [[String: Any]] ?? []).compactMap { cron in
+            text(cron["schedule"]).flatMap { Wakeup(schedule: $0, repeats: cron["recurring"] as? Bool ?? false) }
         }
         return hook
     }
@@ -246,6 +257,8 @@ enum TranscriptSignal: Sendable, Equatable {
     case toolFinished(rejected: Bool)
     case interrupted
     case apiError(String?)
+    /// The error just before it was a usage limit.
+    case usageLimit(UsageLimit)
     case assistantActivity
     /// A slash command such as `/compact` is over: it finished, failed, or was
     /// cancelled. Claude writes these lines once the command ends.

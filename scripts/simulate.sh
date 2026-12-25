@@ -7,6 +7,8 @@
 #   scripts/simulate.sh [seconds per step]      (default 3)
 #   scripts/simulate.sh ask                     a question, then a plan, left
 #                                                waiting for you to answer on the card
+#   scripts/simulate.sh limit [seconds]         a turn stopped by a usage limit that
+#                                                resets that far from now (default 270)
 #
 # Start the app first:  ./scripts/bundle.sh && open build/AgentIsland.app
 # Or check it headlessly, with a debug build:
@@ -21,7 +23,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 hook="${AGENT_ISLAND_HOOK:-$root/build/AgentIsland.app/Contents/MacOS/agent-island-hook}"
 socket="${AGENT_ISLAND_SOCKET:-$HOME/Library/Application Support/AgentIsland/island.sock}"
 step="${1:-3}"
-[[ "$step" == "ask" ]] && step=3
+[[ "$step" == "ask" || "$step" == "limit" ]] && step=3
 
 if [[ ! -x "$hook" ]]; then
     echo "No hook helper at $hook. Build it with ./scripts/bundle.sh first." >&2
@@ -194,6 +196,19 @@ answer() {
     rm -f "$err"
 }
 
+# Claude tells a limit apart from other errors only in its transcript.
+limit_walk() {
+    local transcript resets
+    transcript="$(mktemp -t sim-transcript)"
+    resets=$(($(date +%s) + ${1:-270}))
+    say claude working "UserPromptSubmit"
+    claude UserPromptSubmit "\"prompt\":\"Port the parser\",\"transcript_path\":\"$transcript\""
+    pause
+    say claude error "StopFailure: a usage limit that resets at $(date -r "$resets" +%T)"
+    printf '%s\n' "{\"type\":\"assistant\",\"timestamp\":\"$(date -u +%FT%TZ)\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit\"}]},\"quotaLimits\":{\"status\":\"rejected\",\"resetsAt\":$resets,\"rateLimitType\":\"five_hour\"}}" >> "$transcript"
+    claude StopFailure '"error":"rate_limit"'
+}
+
 ask_walk() {
     local base="\"session_id\":\"$claude_id\",\"cwd\":\"$root\",\"permission_mode\":\"default\""
     claude UserPromptSubmit '"prompt":"Set up the sync service"'
@@ -218,6 +233,12 @@ if [[ "${1:-}" == "ask" ]]; then
     echo "Simulating $claude_id waiting on you. Answer on the card; this prints what Claude would get."
     ask_walk
     echo "Done."
+    exit 0
+fi
+
+if [[ "${1:-}" == "limit" ]]; then
+    echo "Simulating $claude_id running into a usage limit"
+    limit_walk "${2:-}"
     exit 0
 fi
 

@@ -4,13 +4,15 @@ import SwiftUI
 
 /// The pages of the main window.
 enum MainSection: String, CaseIterable, Identifiable {
-    case agents, island, hooks
+    case agents, awake, triggers, island, hooks
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
     var symbol: String {
         switch self {
         case .agents: "circle.grid.2x1.left.filled"
+        case .awake: "cup.and.saucer"
+        case .triggers: "bolt"
         case .island: "slider.horizontal.3"
         case .hooks: "point.3.connected.trianglepath.dotted"
         }
@@ -52,6 +54,22 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         AppEnvironment.shared.hooks.refresh()
     }
 
+    #if DEBUG
+    /// Opens the window where nobody sees it, to be photographed. Whoever is at the Mac
+    /// may be in the middle of something.
+    func showOutOfSight(_ section: MainSection) -> NSWindow {
+        state.section = section
+        let window = self.window ?? makeWindow()
+        self.window = window
+        // Or the app would open it out there next time.
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 800, height: 540))
+        window.setFrameOrigin(NSPoint(x: -20_000, y: 0))
+        window.orderBack(nil)
+        return window
+    }
+    #endif
+
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow, closing === window else { return }
         window = nil
@@ -70,7 +88,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private func makeWindow() -> NSWindow {
         let environment = AppEnvironment.shared
         let hosting = NSHostingController(
-            rootView: MainWindowView(state: state, model: environment.model, hooks: environment.hooks)
+            rootView: MainWindowView(state: state, model: environment.model, hooks: environment.hooks, powerHelper: environment.powerHelper)
         )
         // The window keeps the size the user gave it rather than shrinking to fit.
         hosting.sizingOptions = []

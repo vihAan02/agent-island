@@ -1,0 +1,107 @@
+# Keeping the Mac awake: what is done
+
+Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amphetamine) and PowerProtect 3 are documented to do, and to keep a Mac awake until a chosen agent finishes. This is the checklist. None of Amphetamine's code, its name, or its icon is used.
+
+- **Tested**: built, and seen working on a real Mac.
+- **Built**: built, with unit tests or a dry run, but not yet seen working for real.
+- **Missing**: not built yet.
+
+## Agents
+
+| Feature | Status |
+|---|---|
+| Stay awake until a chosen session finishes | Tested |
+| Count its background agents and commands | Built |
+| When Claude needs you, sleep right away | Tested |
+| When Claude needs you, wait a while first, or stay awake until answered | Built |
+| Sleep through a usage limit, and wake for the reset | Built. The wake needs the lid helper installed |
+
+## Lid helper
+
+| Feature | Status |
+|---|---|
+| Stay awake with the lid closed, on battery or on power | Built |
+| Survive plugging in and unplugging | Built |
+| Sleep 20 seconds after the end if the lid is still closed | Built |
+| Never sleep a plugged-in Mac that has an external display | Built |
+| Go back to normal sleep if the app quits, crashes, or hangs | Built |
+| Wake at a set time | Built |
+| Install, update, and remove | Built |
+
+## a. Sessions
+
+| Feature | Status |
+|---|---|
+| For a set time, or until turned off | Tested |
+| Until a time of day | Built |
+| While an app is open | Tested |
+| While a program runs | Tested |
+| While a file downloads | Tested |
+| Add time to one | Built |
+| Start one when the app opens | Tested |
+| Time left in the menu bar | Built |
+| End when the Mac is put to sleep, or on switching users | Built |
+
+## b. Display
+
+| Feature | Status |
+|---|---|
+| Keep the display on, or let it turn off | Tested |
+| Start the screen saver on a display that is kept on | Built |
+| Leave chosen apps alone while they are in front | Built |
+| Turn the built-in display off when the lid closes | Built |
+
+## c. Safety
+
+| Feature | Status |
+|---|---|
+| Stop when the battery is low | Tested |
+| Stop at a chosen heat level | Built |
+| Stop in Low Power Mode | Built |
+
+## d. Triggers from the Mac
+
+| Feature | Status |
+|---|---|
+| A schedule | Tested |
+| Power source | Tested |
+| Battery level | Built. The reading is tested |
+| Low Power Mode | Built. The reading is tested |
+| Number of displays | Tested |
+| Screen mirroring | Built |
+| Idle time | Built. The reading is tested |
+| CPU load | Built. The reading is tested |
+| Sound playing | Built. The reading is tested |
+| Camera or microphone in use | Built |
+| A meeting is on | Built. Needs permission to see the calendars |
+| A Focus with the app's filter | Built |
+
+## e. Triggers from apps and scripts
+
+| Feature | Status |
+|---|---|
+| An app is open | Tested |
+| An app is in front | Built |
+| A program runs | Tested |
+| A folder changes | Tested |
+| A signal that expires by itself | Tested through the hook helper. As a link, built |
+| A script that prints on or off | Tested |
+
+## f. Triggers from devices
+
+| Feature | Status |
+|---|---|
+| A USB device is plugged in | Built. The reading is tested |
+| A Bluetooth device is connected | Built. Needs permission to use Bluetooth |
+| Sound comes out of a chosen output | Tested |
+| A drive, disk image, or network drive is mounted | Tested with a disk image |
+
+## Still to come
+
+| Group | Status |
+|---|---|
+| g. Triggers from the network | Missing |
+| h. Rules that combine triggers | Missing |
+| i. Automation: AppleScript, links, Shortcuts, signals, scripts | Missing |
+| j. While away: drives, screen lock, mouse | Missing |
+| k. App: hot keys, notifications, sounds, icon, statistics, logs | Missing. Opening at login is built |

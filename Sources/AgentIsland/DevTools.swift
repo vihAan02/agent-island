@@ -15,6 +15,13 @@ enum DevTools {
             Task { await probe(model, seconds: value(after: "--probe").flatMap(Int.init) ?? 6) }
             return true
         }
+        if arguments.contains("--sensors") {
+            Task {
+                await sensors(after: value(after: "--sensors").flatMap(Double.init) ?? 5)
+                NSApp.terminate(nil)
+            }
+            return true
+        }
         if arguments.contains("--render") {
             Task { await render(to: value(after: "--render") ?? ".", only: value(after: "--only")?.split(separator: ",").map(String.init)) }
             return true
@@ -93,19 +100,53 @@ enum DevTools {
         }
     }
 
+    // MARK: - Sensors
+
+    /// `--sensors [seconds]`: prints everything the triggers go by, once, after that long.
+    /// Asks for no permission.
+    private static func sensors(after seconds: Double) async {
+        let triggers = Triggers(), power = PowerLimits {}, sensors = Sensor.general
+        _ = triggers.read(sensors, power: power.reading, now: Date())
+        try? await Task.sleep(for: .seconds(seconds))
+        let now = triggers.read(sensors, power: power.reading, now: Date())
+        for (name, value) in Mirror(reflecting: now).children where name != "calendar" {
+            print("\(name ?? ""): \(Mirror(reflecting: value).displayStyle == .optional ? Mirror(reflecting: value).children.first.map { "\($0.value)" } ?? "cannot tell" : "\(value)")")
+        }
+        print("audioOutputName: \(Devices.audioOutput()?.name ?? "none")")
+    }
+
     // MARK: - Probe
 
     /// `--probe [seconds]`: runs the watchers with no window, and prints what they find
     /// whenever that changes. It opens the first Claude card, which looks up the plan too.
+    /// With `--keep-awake`, it keeps the Mac awake for the first
+    /// session that turns up. With `--until <what>`, it does so until then: `90` for that
+    /// many seconds, `app:<bundle id>`, `program:<name>`, or `file:<path>`.
     private static func probe(_ model: IslandModel, seconds: Int) async {
         let geometry = model.geometry
         print("notch \(geometry.notchRect) \(geometry.hasRealNotch ? "real" : "made up"), circles \(Int(geometry.circleDiameter))pt, panel \(geometry.panelFrame)")
         print("hook socket: \(IslandPaths.socketPath)\nclaude hooks: \(AppEnvironment.shared.hooks.state(for: .claude))")
+        print("lid \(LidWatch {}.isClosed ? "closed" : "open"), \(LidWatch.hasOtherDisplay ? "another display connected" : "no other display")")
         var last: [String] = []
         let start = Date()
+        var keepsAwake = CommandLine.arguments.contains("--keep-awake")
+        if let flag = CommandLine.arguments.firstIndex(of: "--until"), CommandLine.arguments.indices.contains(flag + 1) {
+            let parts = CommandLine.arguments[flag + 1].split(separator: ":", maxSplits: 1).map(String.init)
+            let end: AwakeSession.End = switch parts[0] {
+            case "app": .app(id: parts[1], name: parts[1])
+            case "program": .process(name: parts[1])
+            case "file": .download(path: parts[1])
+            default: .date(Date() + (Double(parts[0]) ?? 0))
+            }
+            Task { model.keepAwake(end) }
+        }
         model.onChange = {
             let now = Date()
-            let lines = model.bubbles.map { bubble in
+            if keepsAwake, let first = model.sessions.first {
+                keepsAwake = false
+                Task { model.keepAwake(first, true) }
+            }
+            let lines = [model.awake.summary] + model.bubbles.map { bubble in
                 let session = bubble.session
                 return [
                     bubble.side.map { "\($0.rawValue) \(bubble.rank)" } ?? "no room", session.kind.rawValue, session.status.rawValue,
@@ -127,11 +168,19 @@ enum DevTools {
             }
             guard lines != last else { return }
             last = lines
-            print(String(format: "[%.2fs] %d circle(s)", now.timeIntervalSince(start), lines.count))
+            print(String(format: "[%.2fs] %d circle(s)", now.timeIntervalSince(start), model.bubbles.count))
             lines.forEach { print("  " + $0) }
             fflush(stdout)
         }
         model.start()
+        // Only against a pretend helper, since it would put the Mac to sleep.
+        if let flag = CommandLine.arguments.firstIndex(of: "--sleep-now"), CommandLine.arguments.indices.contains(flag + 1),
+           let delay = Double(CommandLine.arguments[flag + 1]), PowerHelperLink.testSocket != nil {
+            Task {
+                try? await Task.sleep(for: .seconds(delay))
+                model.awake.sleepNow()
+            }
+        }
         try? await Task.sleep(for: .seconds(seconds))
         NSApp.terminate(nil)
     }
@@ -239,6 +288,7 @@ enum DevTools {
         ]
         await write("card", columns: 3, [
             ("pouring", await card(after: 0.12, details: false, [])), ("pouring", await card(after: 0.2, details: false, [])), ("open", await card(details: false, [])),
+            ("kept awake", await card(details: false, []) { model in model.keepAwake(model.sessions[0], true) }),
             ("question", await card(details: false, [hook("c", .permissionRequest) { $0.toolSummary = "Bash(git push)" }])),
             ("complete", await card(details: false, [hook("c", .stop)])), ("error", await card(details: false, [hook("c", .stopFailure) { $0.errorText = "Overloaded" }])),
         ])
@@ -325,12 +375,67 @@ enum DevTools {
             hook("c", .userPromptSubmit), registry([("c", "Drag circles between sides", .ultra), ("d", "Fix the flaky test", .low)]),
             hook("d", .permissionRequest) { $0.toolSummary = "Bash(npm test)" }, codex("x", .discovered(cwd: "/tmp/model", title: "Choose a model")), codex("x", .taskStarted),
         ])
-        for section in MainSection.allCases {
-            MainWindowController.shared.show(section)
-            try? await Task.sleep(for: .milliseconds(900))
-            guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.resizable) && $0.isVisible }) else { continue }
-            save(await photograph(window), to: "\(directory)/window-\(section.rawValue).png")
+        model.keepAwake(model.sessions[0], true)
+        // These pictures get published, and the real list says what runs on this Mac.
+        let desk = AwakeTrigger(name: "At my desk", rule: Rule(conditions: [Condition(kind: .onBattery, isNot: true), Condition(kind: .displays(.atLeast, 1))]))
+        let nights = AwakeTrigger(name: "Overnight renders", rule: Rule(match: .any, conditions: [
+            Condition(kind: .schedule(days: Set(2...6), from: 22 * 60, to: 6 * 60)), Condition(kind: .cpu(.atLeast, percent: 90))]))
+        [desk, nights].forEach(model.save)
+        defer { [desk, nights].forEach(model.remove) }
+        RunningApps.sample = [.init(id: "com.apple.FinalCut", name: "Final Cut Pro"), .init(id: "com.apple.iWork.Keynote", name: "Keynote")]
+        model.keepAwake(.date(Date() + 3600))
+        // For the pictures only: the settings of whoever runs this stay as they are.
+        let own = (model.settings.awakeWithDisplayOn, model.settings.awakeSaverAfter, model.settings.awakeSaverExceptions)
+        defer { (model.settings.awakeWithDisplayOn, model.settings.awakeSaverAfter, model.settings.awakeSaverExceptions) = own }
+        (model.settings.awakeWithDisplayOn, model.settings.awakeSaverAfter) = (true, 600)
+        model.settings.awakeSaverExceptions = ["com.apple.QuickTimePlayerX": "QuickTime Player"]
+        SleepBlockers.sample = [.init(id: 1, name: "Music", reasons: ["Playing"]), .init(id: 2, name: "backupd", reasons: ["Backing up"])]
+        let menu = NSHostingMenu(rootView: IslandMenu(model: model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper))
+        try? outline(menu).write(toFile: "\(directory)/menu.txt", atomically: true, encoding: .utf8)
+        for (name, conditions) in [
+            ("editor", [Condition.Kind.schedule(days: Set(2...6), from: 9 * 60, to: 17 * 60), .battery(.atLeast, percent: 50), .meeting]),
+            ("editor-apps", [.app(id: "com.apple.FinalCut", name: "Final Cut Pro"), .folder(path: "/Movies/Renders", minutes: 5), .signal(name: "build", minutes: 5)]),
+            ("editor-devices", [.usb(Device(id: "a", name: "Studio Interface")), .bluetooth(Device(id: "", name: "")), .audioOutput(Device(id: "a", name: "Living Room")), .drive(Device(id: "a", name: "Backup"))]),
+        ] {
+            let trigger = AwakeTrigger(name: "Work", rule: Rule(match: .any, conditions: conditions.map { Condition(kind: $0) }))
+            let editor = NSWindow(contentViewController: NSHostingController(rootView: TriggerEditor(trigger: trigger, isNew: true) { _ in } remove: {}))
+            editor.isReleasedWhenClosed = false
+            editor.setFrameOrigin(NSPoint(x: -20_000, y: 0))
+            editor.orderBack(nil)
+            try? await Task.sleep(for: .milliseconds(600))
+            save(await photograph(editor), to: "\(directory)/trigger-\(name).png")
+            editor.close()
         }
+        for section in MainSection.allCases {
+            let window = MainWindowController.shared.showOutOfSight(section)
+            try? await Task.sleep(for: .milliseconds(900))
+            save(await photograph(window), to: "\(directory)/window-\(section.rawValue).png")
+            // A page too long for the window is shown a windowful at a time.
+            guard let page = longestPage(in: window.contentView), let document = page.documentView else { continue }
+            let step = page.contentView.bounds.height - 110
+            for (index, y) in stride(from: step, to: document.frame.height - 110, by: step).enumerated() {
+                document.scroll(NSPoint(x: 0, y: y))
+                save(await photograph(window), to: "\(directory)/window-\(section.rawValue)-\(index + 2).png")
+            }
+        }
+    }
+
+    /// The menu bar menu, written out: its items, and what is ticked, dimmed, or inside them.
+    private static func outline(_ menu: NSMenu, indent: String = "") -> String {
+        menu.delegate?.menuNeedsUpdate?(menu)
+        menu.update()
+        return menu.items.map { item in
+            if item.isSeparatorItem { return indent + "----\n" }
+            let marks = (item.state == .on ? "\u{2713} " : "  ") + item.title + (item.isEnabled || item.isSectionHeader ? "" : "  (dimmed)")
+            return indent + marks + "\n" + (item.submenu.map { outline($0, indent: indent + "      ") } ?? "")
+        }.joined()
+    }
+
+    /// The scroll view with the most out of sight, if any has something out of sight.
+    private static func longestPage(in view: NSView?) -> NSScrollView? {
+        func hidden(_ page: NSScrollView) -> CGFloat { (page.documentView?.frame.height ?? 0) - page.contentView.bounds.height }
+        func pages(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(pages) }
+        return view.map(pages)?.filter { hidden($0) > 40 }.max { hidden($0) < hidden($1) }
     }
 
     /// What the window server shows for one of our own windows, which needs no permission.

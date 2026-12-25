@@ -8,6 +8,8 @@ import Foundation
 /// arguments of the same pid, and then from each turn in the transcript.
 final class ClaudeWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "island.claude", qos: .utility)
+    /// Claude's list of live sessions. The real one, except in tests.
+    private let list: String
     private let emit: @Sendable ([AgentEvent]) -> Void
     private var folder: DirectoryWatcher?
     private var timer: DispatchSourceTimer?
@@ -25,7 +27,8 @@ final class ClaudeWatcher: @unchecked Sendable {
     private var models = ClaudeModels()
     private var modelsReadAt = Date.distantPast
 
-    init(emit: @escaping @Sendable ([AgentEvent]) -> Void) {
+    init(list: String = IslandPaths.claudeSessions, emit: @escaping @Sendable ([AgentEvent]) -> Void) {
+        self.list = list
         self.emit = emit
         follower = FileFollower(queue: queue) { [weak self] path, lines in
             guard let self, let session = sessions[path] else { return }
@@ -40,7 +43,7 @@ final class ClaudeWatcher: @unchecked Sendable {
         }
         queue.async { [weak self] in
             guard let self else { return }
-            folder = DirectoryWatcher(IslandPaths.claudeSessions, queue: queue) { [weak self] in self?.scan() }
+            folder = DirectoryWatcher(list, queue: queue) { [weak self] in self?.scan() }
             timer = queue.occasionally { [weak self] in self?.scan() }
             scan()
         }
@@ -55,11 +58,11 @@ final class ClaudeWatcher: @unchecked Sendable {
     private func scan() {
         // The user can change a model's window at any time, though hardly ever does.
         if Date().timeIntervalSince(modelsReadAt) > 60 { (models, modelsReadAt) = (ClaudeModels.read(), Date()) }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: IslandPaths.claudeSessions)) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: list)) ?? []
         var current: [String: ClaudeRegistryEntry] = [:]
         // The `<pid>.<hash>.key` files next to them hold peer tokens.
         for name in names where name.hasSuffix(".json") {
-            let data = FileManager.default.contents(atPath: IslandPaths.claudeSessions + "/" + name)
+            let data = FileManager.default.contents(atPath: list + "/" + name)
             guard var entry = data.flatMap(ClaudeRegistryEntry.decode) ?? files[name] else { continue }
             // The app's own look at the plan is not a chat.
             guard IslandPaths.resolved(entry.cwd) != Self.ownFolder else { continue }

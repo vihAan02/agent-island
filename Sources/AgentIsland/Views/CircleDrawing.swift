@@ -10,7 +10,7 @@ final class CircleDrawing {
     let layer = CALayer()
     /// Everything a running slash command covers up.
     private let usual = CALayer()
-    private let mascot = CALayer()
+    let mascot = CALayer()
     private let light = CALayer()
     private let halo = CALayer()
     private let ring = CALayer()
@@ -135,7 +135,9 @@ final class CircleDrawing {
             let animation = PetAnimation.animation(for: session.status, secondsInStatus: seconds)
             switch PetStore.shared.frame(pet: pet, row: animation.row, column: animation.frame(at: clock)) {
             case .image(let image): (picture, side) = (image, diameter * 0.8)
-            case .loading: break
+            // The first time, a pet takes a second to get out of the Codex app. The last
+            // one stays until then.
+            case .loading: return
             case .missing: picture = CircleArt.standIn(diameter: diameter, scale: scale)
             }
         }
