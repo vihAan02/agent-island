@@ -1,0 +1,9 @@
+   2s  the agent waits for an answer, nothing is on   may sleep
+   3s  right-click                                    held awake
+   4s  right-click again                              may sleep
+   6s  and once more                                  held awake
+   7s  answered, the agent works                      held awake
+   8s  it asks again: sleep right away                may sleep
+   9s  right-click while the icon is hollow           held awake
+  10s  answered, the agent works                      held awake
+  12s  right-click                                    may sleep
