@@ -298,7 +298,7 @@ private struct ConditionRow: View {
         case .nameServer(let text):
             VStack(alignment: .trailing, spacing: 6) {
                 HStack { yesOrNo; field("1.1.1.1", text) { .nameServer($0) } }
-                if !text.isEmpty, !condition.isComplete { addressHint }
+                addressHint
             }
         case .traffic(let bound, let kilobytes):
             number(bound, kilobytes, 10...100_000, step: kilobytes < 1000 ? 10 : 500, unit: " KB/s") { .traffic($0, kilobytes: $1) }
