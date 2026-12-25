@@ -64,6 +64,43 @@ Hovering over a circle makes it swell slightly; nothing else happens until you c
 
 New circles land next to the notch on the left and push the others outward. When the left side is full, new circles go to the right. You can change the starting side in the window's Island page.
 
+## Keeping your Mac awake
+
+Agent Island can keep your Mac awake **until a chosen session finishes**, and then let it sleep.
+
+- **Turn it on** with the cup button on a card, on the window's Agents page, or in the menu bar menu. Choose as many sessions as you like: the last one to finish lets the Mac sleep.
+- **Finished** means the turn has been over for two minutes and nothing is left running in the background. A forgotten dev server stops counting after 30 minutes, and a subagent that has gone silent after an hour. The switch then turns itself off. Nothing says when Codex, or Claude run by a script, has crashed, so three hours of silence end those too.
+- **When Claude needs you,** the Mac waits a while and then sleeps (30 minutes, adjustable), stays awake until you answer, or sleeps right away.
+- **When you hit a usage limit,** the Mac may sleep. If Claude carries on by itself after a limit, the lid helper wakes the Mac three minutes before the reset.
+
+It also does what a general keep-awake app does:
+- **Timers:** for a while, until a time, or while an app is open, a program runs, or a file downloads.
+- **Triggers** keep the Mac awake by themselves while something is so: a schedule, a meeting, the charger, a display, a drive, a Wi-Fi network, an app, a script of yours, and more. Combine them with "all of" and "any of".
+- **While you are away:** keep the display on or let it turn off, start the screen saver, lock the screen, or keep a drive from sleeping.
+- **Automation:** `agentisland://` links, AppleScript, Shortcuts, and your own scripts. [How to use them](docs/automation.md)
+- **Notifications, sounds, keys that work in every app,** and a history of what kept the Mac awake and why it ended.
+
+[The full list](docs/parity.md) says for each feature whether it is tested, built, or missing.
+
+**It stops by itself** when the battery falls to 15%, or when macOS says the Mac is too hot. You can change both, and also stop in Low Power Mode.
+
+**With the lid closed.** macOS lets only an administrator keep a closed Mac awake. For that, install the lid helper on the Awake page, or with `./scripts/power-helper.sh install`. It asks for your password. The helper can hold the Mac awake, wake it at a set time, and nothing else. If Agent Island quits or crashes, normal sleep comes back by itself. A closed Mac in a bag gets hot, so leave the heat limit on.
+
+While the helper holds the Mac awake, macOS also ignores **Sleep** in the Apple menu. Use **Put This Mac to Sleep** in Agent Island's menu instead. The sessions you switched on carry on when you wake the Mac. A timer ends, unless you turn off **Stop when I put this Mac to sleep** on the Awake page.
+
+> The lid helper has only been tested in a dry run so far. Keeping a closed Mac awake, and waking one for a usage limit, are still to be tried on a real Mac.
+
+**What it asks permission for.** Nothing until you use a feature that needs it:
+
+| Permission | Needed for |
+|---|---|
+| Your password, once | The lid helper |
+| Notifications | Saying when the Mac starts and stops being kept awake |
+| Calendars | The meeting condition |
+| Location | The name of the Wi-Fi network |
+| Bluetooth | Whether a Bluetooth device is connected |
+| Accessibility | Moving the mouse while you are away |
+
 ## Install
 
 There is no prebuilt download yet. You build the app from the source on GitHub, which takes a minute or two.
@@ -117,8 +154,9 @@ If you downloaded the ZIP, download a fresh one instead of `git pull`. After upd
 ### Uninstalling
 
 1. Press **Remove Hooks** on the Hooks page (or run `/Applications/AgentIsland.app/Contents/MacOS/AgentIsland --uninstall-hooks`). This removes only Agent Island's entries from `~/.claude/settings.json`.
-2. Quit Agent Island from its menu bar menu and delete `/Applications/AgentIsland.app`.
-3. Optionally delete `~/Library/Application Support/AgentIsland` and `~/Library/Caches/AgentIsland`.
+2. If you installed the lid helper, press **Remove** next to it on the Awake page (or run `./scripts/power-helper.sh uninstall`).
+3. Quit Agent Island from its menu bar menu and delete `/Applications/AgentIsland.app`.
+4. Optionally delete `~/Library/Application Support/AgentIsland` and `~/Library/Caches/AgentIsland`.
 
 ## Using it
 
@@ -128,10 +166,11 @@ Agent Island keeps to the menu bar. Its window stays hidden until you ask for it
 - **While the window is open**, the app has a Dock icon and shows in ⌘-Tab. Both go away again when you close it.
 - A launch at login does not open the window.
 
-The window has three pages:
+The window has seven pages:
 - **Agents** lists every live session: its mascot and status ring, repo and branch, what it is doing, and its effort level.
   - Double-click a row or press **Open** to jump to the chat.
   - **×** hides a circle until you next send that agent a message.
+- **Awake**, **Triggers**, and **History** are about [keeping your Mac awake](#keeping-your-mac-awake).
 - **Island** holds the settings:
   - **Watch Claude Code** and **Watch Codex** turn each agent on or off. The change is immediate: switching an agent off sends its circles back into the notch.
   - **New circles appear** on the left of the notch (the default) or the right.
@@ -141,6 +180,7 @@ The window has three pages:
   - **Usage Meters** show as **Rings** (the default) or **Bars** while a card is open.
   - **Codex Pet** picks the pet from a grid of previews.
 - **Hooks** shows whether each agent's hooks are installed and whether they point at this copy of the app. It has buttons to add, repair, or remove them, and shows any error.
+- **General** has the menu bar icon, notifications, sounds, and the keys that work in every app.
 
 The first launch opens on **Hooks**, so you can decide there whether Agent Island may edit `~/.claude/settings.json`. The menu bar menu keeps quick versions of the toggles and the hook buttons.
 
@@ -208,6 +248,8 @@ The app's binary takes these flags. All but the last pair are in debug builds on
 | `--probe [seconds]` | Prints the notch geometry and what the watchers find, whenever that changes, then exits (default 6 seconds). Opens the first Claude card, so it looks up the plan's limits too |
 | `--install-hooks` / `--uninstall-hooks` | Adds or removes the Claude hooks, then exits |
 
+With `--probe`, three more try out keeping the Mac awake: `--keep-awake` (until the first session it finds has finished), `--until <seconds, app:id, program:name, or file:path>`, and `--script <file>` (AppleScript commands, one on each line). `--sensors [seconds]` prints what the triggers can see.
+
 Only one copy of the app runs at a time, so quit the menu bar copy before `--demo`. To run without touching your own setup, set `CFFIXED_USER_HOME` to an empty folder. You can override any preference for one run, for example `--probe 30 -visibility popThenTuck -tuckAfter 3`.
 
 ### How it fits together
@@ -220,9 +262,11 @@ hooks → agent-island-hook → socket ─┐
 - **`Ingest`** turns hook payloads, Claude's registry and transcripts, and Codex rollouts into `AgentEvent`s. It waits on file events rather than polling, with a slow check twice a minute in case one is missed.
 - **`SessionReducer`** is the only place that decides what a session's status is. It is a plain value with no clock of its own, so every rule in it has a test.
 - **`IslandModel`** owns the reducer, who sits where, and the pointer. Everything that moves is a `SpringMotion`, solved in closed form, so it can change course without a jump. The springs and the liquid are fitted to frame-by-frame recordings of a real Dynamic Island, and the tests hold them to it.
+- **`Awake`** decides whether the Mac may sleep. `AwakePolicy` is a plain value too: what is switched on, the battery, the heat, and the time go in, and a verdict comes out. `PowerHold` then holds the Mac awake with ordinary macOS assertions.
 - **`IslandView`** draws from one display link: 60 frames a second while something moves, 30 while a mascot works, and none at rest. The liquid and the card are SwiftUI, and each circle is a few Core Animation layers.
 - **`NotchGeometry`** takes the notch's place and size from macOS. Its corners and flares follow the outline macOS uses for a MacBook Pro.
 - **`agent-island-hook`** is the helper. It uses Darwin only, with no Foundation, so it starts fast.
+- **`agent-island-power`** is the lid helper, and the only part that runs as root. It takes five commands (hold, release, wake at, cancel, and status), and only from the user who installed it.
 
 ## Known limits
 
@@ -233,4 +277,10 @@ hooks → agent-island-hook → socket ─┐
 - The Claude limits need a Claude Code recent enough to answer `/usage` with `-p`, signed in to a plan. Without that, they stay at whatever Claude Code last saved, or show a dash.
 - Codex approval requests may not appear in rollout files. If a Codex circle never turns amber, add the Codex hooks.
 - Clicking a terminal session brings its terminal app forward but can't pick the exact tab.
-- The app is signed ad hoc, so macOS treats each rebuild as a new app: after `./scripts/bundle.sh`, turn Agent Island off and on again under Accessibility for pasting to keep working.
+- Without an Apple Development certificate, the app is signed ad hoc, and macOS treats each rebuild as a new app: after `./scripts/bundle.sh`, turn Agent Island off and on again under Accessibility for pasting to keep working. With one in your keychain, `bundle.sh` uses it, and permissions last.
+- Keeping a closed Mac awake relies on `pmset disablesleep`, which Apple does not document. A macOS update could break it.
+- macOS shows an app only the user's own network connections, so a port condition does not see those of other users or the system.
+
+## License
+
+[MIT](LICENSE). Clawd and the Codex pets belong to Anthropic and OpenAI, and the license does not cover them. Agent Island is not connected to either, or to Amphetamine, and none of their code is in it.
