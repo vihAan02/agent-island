@@ -39,6 +39,16 @@ struct AwakePane: View {
                 }
             }
 
+            Section {
+                Toggle("Sleep until it resets", isOn: $settings.awakeSleepsAtLimit)
+                LabeledContent("Auto-continue in the Claude app") { Text(model.awake.autoContinue.isOnInApp ? "On" : "Off") }
+                LabeledContent("Auto-continue in a terminal") { Text(model.awake.autoContinue.isOnInTerminal ? "On" : "Off") }
+            } header: {
+                Text("When you hit a usage limit")
+            } footer: {
+                Text("If Claude carries on by itself after a limit, the lid helper wakes this Mac three minutes before the reset. Without the helper, the Mac stays awake instead. If Claude does not carry on by itself, the Mac sleeps until you come back.")
+            }
+
             lidSection
 
             Section {

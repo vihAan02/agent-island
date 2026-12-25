@@ -43,6 +43,7 @@ enum ClaudeTranscript {
                 let text = blocks.lazy.compactMap { $0["text"] as? String }.first
                 log(.error, text.map { ActivityItem.clip($0, 160) })
                 signals.append(.apiError(text.map { ActivityItem.clip($0, 120) }))
+                if let limit = UsageLimit(transcriptLine: object, at: at) { signals.append(.usageLimit(limit)) }
                 break
             }
             signals.append(.assistantActivity)

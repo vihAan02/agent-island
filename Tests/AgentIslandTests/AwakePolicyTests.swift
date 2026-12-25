@@ -17,6 +17,10 @@ struct AwakePolicyTests {
         var power = PowerReading()
         var minute = 0.0
         var pause: AwakePolicy.Pause?
+        /// Whether Claude carries on by itself after a limit, and whether there is a lid
+        /// helper to wake the Mac for it.
+        var carriesOn = true, hasHelper = true
+        var wakeSet: Date?
 
         var now: Date { Self.moment(minute) }
         private static func moment(_ minute: Double) -> Date { start + minute * 60 }
@@ -48,9 +52,17 @@ struct AwakePolicyTests {
             reducer.tick(now: now)
             for index in sessions.indices {
                 guard case .agent(let id) = sessions[index].end else { continue }
-                sessions[index].goneSince = reducer.progress(of: id) == nil ? sessions[index].goneSince ?? now : nil
+                sessions[index].note(reducer.progress(of: id), now: now) { _, _ in carriesOn }
             }
-            let verdict = policy.verdict(on: sessions, power: power, wasPaused: pause, now: now) { reducer.progress(of: $0) }
+            func look() -> AwakePolicy.Verdict {
+                policy.verdict(on: sessions, power: power, wasPaused: pause, wakeSet: wakeSet, now: now) { reducer.progress(of: $0) }
+            }
+            var verdict = look()
+            if hasHelper, verdict.wakeAt != wakeSet {
+                // The helper says yes, and the app looks again.
+                wakeSet = verdict.wakeAt
+                verdict = look()
+            }
             pause = verdict.pause
             return verdict
         }
@@ -325,6 +337,137 @@ struct AwakePolicyTests {
         #expect(run.holds(30))
         run.at(31, .codex(CodexEvent(threadID: "t", kind: .userInputRequest("Now?"), at: Self.start + 31 * 60)))
         #expect(!run.holds(31))
+    }
+
+    // MARK: - Usage limits
+
+    /// Claude's turn ends on a limit that resets a while later.
+    private func hitLimit(at minute: Double, resetsAfter: Double, kind: String = "five_hour") -> Run {
+        let run = Run(), at = Self.start + minute * 60
+        run.at(0, .userPromptSubmit)
+        let limit = UsageLimit(kind: kind, resetsAt: at + resetsAfter * 60, hitAt: at)
+        for signal in [TranscriptSignal.apiError("You've hit your 5-hour limit"), .usageLimit(limit)] {
+            run.at(minute, .claudeTranscript(sessionID: "s", signal: signal, at: at))
+        }
+        run.at(minute, .stopFailure) { ($0.errorCode, $0.errorText) = ("rate_limit", "Rate limit") }
+        return run
+    }
+
+    @Test("The Mac sleeps through a limit, and is up three minutes before it resets")
+    func sleepsThroughLimit() {
+        let run = hitLimit(at: 10, resetsAfter: 200)
+        let asleep = run.verdict(10)
+        #expect(!asleep.isHolding && asleep.resting == [Self.id])
+        #expect(asleep.wakeAt == Self.start + 207 * 60 && asleep.nextLook == asleep.wakeAt)
+        #expect(!run.holds(150), "long after its circle has given up on it")
+        #expect(run.verdict().wakeAt == asleep.wakeAt)
+        #expect(run.holds(207) && run.verdict().wakeAt == nil)
+        #expect(run.holds(219.9))
+        run.at(212, .userPromptSubmit)
+        #expect(run.holds(380), "Claude carried on")
+        run.at(381, .stop)
+        #expect(run.isFinished(383))
+    }
+
+    @Test("Two chats with limits that reset hours apart both let the Mac sleep")
+    func twoLimits() {
+        let run = hitLimit(at: 10, resetsAfter: 200), at = Self.start + 20 * 60
+        run.sessions.append(AwakeSession(end: .agent(id: "claude:t"), startedAt: Self.start))
+        run.at(19, .userPromptSubmit, session: "t")
+        for signal in [TranscriptSignal.apiError("You've hit your weekly limit"), .usageLimit(UsageLimit(kind: "seven_day", resetsAt: at + 480 * 60, hitAt: at))] {
+            run.at(20, .claudeTranscript(sessionID: "t", signal: signal, at: at))
+        }
+        #expect(run.verdict(21).resting == [Self.id, "claude:t"])
+        #expect(run.verdict().wakeAt == Self.start + 207 * 60, "for the first of them")
+        #expect(run.verdict(207).holding == [Self.id] && run.verdict().resting == ["claude:t"])
+        #expect(run.verdict().wakeAt == Self.start + 497 * 60, "then for the second")
+        run.at(208, .userPromptSubmit)
+        run.at(230, .stop)
+        #expect(!run.holds(240) && run.verdict().resting == ["claude:t"])
+        #expect(run.verdict(497).holding == ["claude:t"])
+    }
+
+    @Test("A limit outlives the app being started again")
+    func limitAfterRelaunch() {
+        let run = hitLimit(at: 10, resetsAfter: 200)
+        #expect(run.verdict(20).wakeAt == Self.start + 207 * 60)
+        // The app starts again, and all it hears of the chat is that it is there, and idle.
+        (run.reducer, run.wakeSet) = (SessionReducer(), nil)
+        run.registry(30, "idle")
+        #expect(run.verdict(40).resting == [Self.id] && run.verdict().wakeAt == Self.start + 207 * 60)
+        #expect(run.holds(207))
+        run.registry(211, "busy")
+        #expect(run.holds(300))
+        run.registry(301, "idle")
+        #expect(run.isFinished(303), "the limit is behind it")
+    }
+
+    @Test("Without hooks, the limit shows a moment after the chat has gone idle")
+    func limitWithoutHooks() {
+        let run = Run(), hitAt = Self.start + 10 * 60 - 0.5
+        run.registry(0, "busy")
+        run.registry(10, "idle")
+        for signal in [TranscriptSignal.apiError("You've hit your 5-hour limit"), .usageLimit(UsageLimit(kind: "five_hour", resetsAt: hitAt + 7200, hitAt: hitAt))] {
+            run.at(10.01, .claudeTranscript(sessionID: "s", signal: signal, at: hitAt))
+        }
+        #expect(run.verdict(11).resting == [Self.id] && run.verdict().wakeAt == hitAt + 7200 - 180)
+    }
+
+    @Test("Without a wake to count on, it stays up instead")
+    func limitWithoutHelper() {
+        let run = hitLimit(at: 10, resetsAfter: 200)
+        run.hasHelper = false
+        for minute in [10.0, 100, 206, 215] { #expect(run.holds(minute), "minute \(minute)") }
+    }
+
+    @Test("Told to stay up through a limit, it does")
+    func limitStayingUp() {
+        let run = hitLimit(at: 10, resetsAfter: 200)
+        run.policy.sleepsAtLimit = false
+        #expect(run.holds(100) && run.verdict().wakeAt == nil)
+    }
+
+    @Test("A Claude that does not carry on lets the Mac sleep, with no wake")
+    func limitWithoutAutoContinue() {
+        for (kind, resetsAfter, carriesOn) in [("five_hour", 200.0, false), ("seven_day", 3 * 24 * 60, true)] {
+            let run = hitLimit(at: 10, resetsAfter: resetsAfter, kind: kind)
+            run.carriesOn = carriesOn
+            let verdict = run.verdict(11)
+            #expect(!verdict.isHolding && verdict.resting == [Self.id] && verdict.wakeAt == nil)
+            run.at(60, .userPromptSubmit)
+            #expect(run.holds(60), "still switched on for when the user comes back")
+        }
+    }
+
+    @Test("One that never carries on is treated as waiting for the user, until its chat is closed")
+    func limitNotResumed() {
+        let run = hitLimit(at: 1, resetsAfter: 29)
+        #expect(!run.holds(5))
+        #expect(run.holds(39))
+        #expect(run.holds(69), "thirty minutes more, as for a question")
+        #expect(!run.holds(71) && run.verdict().resting == [Self.id])
+        run.at(80, .sessionEnd)
+        run.reducer.drop(id: Self.id)
+        #expect(run.isFinished(80))
+    }
+
+    @Test("A reset too near to sleep for is waited out")
+    func nearReset() {
+        let run = hitLimit(at: 1, resetsAfter: 3.5)
+        #expect(run.reducer.progress(of: Self.id)?.limit != nil)
+        #expect(run.holds(1.1) && run.verdict().wakeAt == nil)
+    }
+
+    @Test("Another session keeps the Mac up through one's limit, and a flat battery asks for no wake")
+    func limitBesideOthers() {
+        let run = hitLimit(at: 10, resetsAfter: 200)
+        run.sessions.append(AwakeSession(end: .date(Self.start + 60 * 60), startedAt: Self.start))
+        #expect(run.holds(59) && run.verdict().wakeAt != nil)
+        #expect(!run.holds(61))
+
+        let flat = hitLimit(at: 10, resetsAfter: 200)
+        flat.power = PowerReading(onBattery: true, batteryLevel: 9)
+        #expect(flat.verdict(11).wakeAt == nil && !flat.verdict().isHolding)
     }
 
     // MARK: - Several, and timers

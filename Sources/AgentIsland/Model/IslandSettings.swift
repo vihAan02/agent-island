@@ -39,6 +39,8 @@ final class IslandSettings {
     /// The charge, in percent, at which the Mac may sleep whatever else is going on.
     var awakeBatteryFloor: Int { didSet { save(awakeBatteryFloor, "awakeBatteryFloor") } }
     var awakeStopsInLowPower: Bool { didSet { save(awakeStopsInLowPower, "awakeStopsInLowPower") } }
+    /// Let the Mac sleep until a usage limit resets.
+    var awakeSleepsAtLimit: Bool { didSet { save(awakeSleepsAtLimit, "awakeSleepsAtLimit") } }
 
     init() {
         watchClaude = defaults.object(forKey: "watchClaude") as? Bool ?? true
@@ -54,6 +56,7 @@ final class IslandSettings {
         awakeWithDisplayOn = defaults.object(forKey: "awakeWithDisplayOn") as? Bool ?? false
         awakeBatteryFloor = defaults.object(forKey: "awakeBatteryFloor") as? Int ?? 15
         awakeStopsInLowPower = defaults.object(forKey: "awakeStopsInLowPower") as? Bool ?? false
+        awakeSleepsAtLimit = defaults.object(forKey: "awakeSleepsAtLimit") as? Bool ?? true
     }
 
     func isWatching(_ kind: AgentKind) -> Bool { kind == .claude ? watchClaude : watchCodex }
@@ -62,7 +65,8 @@ final class IslandSettings {
     var tucksAfter: TimeInterval? { visibility == .popThenTuck ? tuckAfter : nil }
 
     var awakePolicy: AwakePolicy {
-        AwakePolicy(whenNeeded: awakeWhenNeeded, neededWait: awakeWait, batteryFloor: awakeBatteryFloor, stopsInLowPowerMode: awakeStopsInLowPower)
+        AwakePolicy(whenNeeded: awakeWhenNeeded, neededWait: awakeWait, batteryFloor: awakeBatteryFloor, stopsInLowPowerMode: awakeStopsInLowPower,
+                    sleepsAtLimit: awakeSleepsAtLimit)
     }
 
     private func save(_ value: Any, _ key: String) {

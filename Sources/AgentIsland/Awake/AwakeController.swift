@@ -12,9 +12,11 @@ final class AwakeController {
     private(set) var verdict = AwakePolicy.Verdict()
     /// How holding the lid is going, once asked for.
     private(set) var lid = PowerHelperLink.State.off
+    @ObservationIgnored let autoContinue = AutoContinue()
     /// The user has sent the Mac to sleep from here, and it has not been woken since.
     private(set) var isSentToSleep = false
 
+    @ObservationIgnored private var wakeSet: Date?
     @ObservationIgnored private var sleepTimeout: Task<Void, Never>?
     @ObservationIgnored private var onChange: @MainActor @Sendable () -> Void = {}
     @ObservationIgnored private var hold: PowerHold?
@@ -32,7 +34,12 @@ final class AwakeController {
         for index in sessions.indices { sessions[index].goneSince = nil }
         self.onChange = onChange
         limits = PowerLimits(onChange: onChange)
-        hold = PowerHold { [weak self] state in
+        hold = PowerHold { [weak self] date in
+            Task { @MainActor in
+                self?.wakeSet = date
+                onChange()
+            }
+        } onLidChange: { [weak self] state in
             Task { @MainActor in self?.lid = state }
         }
         // Timers stand still while the Mac sleeps.
@@ -67,6 +74,9 @@ final class AwakeController {
             onChange()
         }
     }
+
+    /// The app is about to quit, and could not take over from a scheduled wake.
+    func stop() { hold?.cancelWake() }
 
     // MARK: - Switching
 
@@ -105,14 +115,13 @@ final class AwakeController {
         for index in current.indices {
             guard case .agent(let id) = current[index].end else { continue }
             if let session = reducer.session(id: id) {
-                current[index].goneSince = nil
                 current[index].title = session.displayTitle
-            } else if current[index].goneSince == nil {
-                current[index].goneSince = now
+                if session.hostSessionID != nil { current[index].chat = session.hostSessionID }
             }
+            current[index].note(reducer.progress(of: id), now: now) { autoContinue.isOn(forChat: $0.chat, limit: $1) }
         }
         let new = settings.awakePolicy.verdict(on: current, power: limits?.reading ?? PowerReading(),
-                                               wasPaused: verdict.pause, now: now, progress: reducer.progress)
+                                               wasPaused: verdict.pause, wakeSet: PowerHelper.isInstalled ? wakeSet : nil, now: now, progress: reducer.progress)
         current.removeAll { new.finished.contains($0.id) }
         if current != sessions {
             sessions = current
@@ -122,6 +131,9 @@ final class AwakeController {
         hold?.set(new.isHolding && !isSentToSleep ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",
                                                  withLidClosed: settings.awakeWithLidClosed && PowerHelper.isInstalled,
                                                  withDisplayOn: settings.awakeWithDisplayOn) : nil)
+        // After the hold, which has to take over from the wake before it is forgotten.
+        // Once the helper is gone, so is the wake it had set.
+        if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) } else if wakeSet != nil { hold?.setWake(nil) }
         return new.nextLook
     }
 
@@ -150,6 +162,8 @@ final class AwakeController {
         case nil: break
         }
         if !verdict.holding.isEmpty { return "Awake \(words(for: verdict.holding))" }
-        return "Letting this Mac sleep until you answer"
+        guard sessions.contains(where: { verdict.resting.contains($0.id) && $0.limit != nil }) else { return "Letting this Mac sleep until you answer" }
+        guard let wakeAt = verdict.wakeAt else { return "Letting this Mac sleep: usage limit reached" }
+        return "Letting this Mac sleep until \(wakeAt.formatted(date: .omitted, time: .shortened)), when the usage limit resets"
     }
 }

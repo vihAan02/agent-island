@@ -65,5 +65,6 @@ struct AwakeMenu: View {
         Picker("When Claude Needs You", selection: $settings.awakeWhenNeeded) {
             ForEach(AwakePolicy.WhenNeeded.allCases) { Text($0.label(wait: settings.awakeWait)) }
         }
+        Toggle("Sleep Until a Usage Limit Resets", isOn: $settings.awakeSleepsAtLimit)
     }
 }

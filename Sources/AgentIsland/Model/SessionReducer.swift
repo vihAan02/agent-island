@@ -61,6 +61,10 @@ struct SessionReducer: Sendable {
         var leftovers = Leftovers()
         /// When a tool last ran in it, a subagent's included.
         var lastWork = Date.distantPast
+        /// The usage limit that stopped it, until it gets going again.
+        var limit: UsageLimit?
+        /// It has done something since it was first seen here, rather than only being listed.
+        var hasActed = false
         /// Hidden by the user, until they next send it a message. Its status is kept up
         /// all the same, for keeping the Mac awake.
         var dismissedAt: Date?
@@ -81,7 +85,8 @@ struct SessionReducer: Sendable {
                 session.statusChangedAt = date
                 session.refreshBranch()
             }
-            wasAtWork = false
+            if status != .error { limit = nil }
+            (wasAtWork, hasActed) = (false, true)
             session.detail = detail
             session.lastActivity = max(session.lastActivity, date)
             quietSince = nil
@@ -197,7 +202,8 @@ struct SessionReducer: Sendable {
             .over
         }
         return SessionProgress(stage: stage, since: record.awaitsBackground ? record.leftovers.at : session.statusChangedAt,
-                               lastWork: record.lastWork, lastHeard: record.isRegistered ? nil : lastHeard(from: record), leftovers: record.leftovers)
+                               lastWork: record.lastWork, lastHeard: record.isRegistered ? nil : lastHeard(from: record), leftovers: record.leftovers,
+                               limit: record.limit, isNews: record.hasActed)
     }
 
     /// Whether the session's main agent is still waiting on a call it asked about.
@@ -480,7 +486,12 @@ struct SessionReducer: Sendable {
                 record.finish(.idle, at: at)
             }
         case .apiError(let text):
-            if isNews || record.session.status == .error { record.finish(.error, detail: text, at: at) }
+            // A limit says so in the signal right after this one.
+            record.limit = nil
+            // Without hooks, Claude's list can say that it stopped a moment before this says why.
+            if isNews || record.session.status == .error || record.isOver && at > record.session.statusChangedAt.addingTimeInterval(-2) { record.finish(.error, detail: text, at: at) }
+        case .usageLimit(let limit):
+            if record.session.status == .error { record.limit = limit }
         case .commandFinished(let name):
             guard let command = record.session.command, at > command.startedAt else { return }
             record.finishCommand(name, at: at)

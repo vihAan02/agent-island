@@ -19,6 +19,11 @@ struct SessionProgress: Equatable, Sendable {
     /// run by a script. If its program dies, nothing says so. Nil while Claude lists it.
     var lastHeard: Date?
     var leftovers = Leftovers()
+    /// The usage limit it ran into, if that is why it is over.
+    var limit: UsageLimit?
+    /// Whether any of this was seen to happen. When the app has only just started, a chat that
+    /// sits idle is no more than a name on a list.
+    var isNews = true
 }
 
 /// What a turn left running when it ended, as its Stop hook tells it. All of it is
