@@ -70,7 +70,11 @@ final class IslandModel {
     @ObservationIgnored var onChange: () -> Void = {}
 
     let settings: IslandSettings
+    /// What keeps the Mac awake until the chosen sessions finish.
+    let awake = AwakeController()
     @ObservationIgnored var reducer = SessionReducer()
+    /// The gap between the two clocks, which grows by however long the Mac sleeps.
+    @ObservationIgnored private var clockGap: TimeInterval?
     @ObservationIgnored private var hookServer: HookSocketServer?
     @ObservationIgnored private var claudeWatcher: ClaudeWatcher?
     @ObservationIgnored private var codexWatcher: CodexWatcher?
@@ -98,6 +102,7 @@ final class IslandModel {
             self?.syncWatchers()
             self?.rebuild()
         }
+        awake.start { [weak self] in self?.rebuild() }
         syncWatchers()
         rebuild()
     }
@@ -140,8 +145,17 @@ final class IslandModel {
         rebuild(now: now)
     }
 
+    /// Tells the sessions if the Mac has slept since the last time. Goes by the clocks, since
+    /// the app can also run for a moment in the middle of a sleep, when nothing says so.
+    func noteSleep(now: Date, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        let ahead = now.timeIntervalSince1970 - uptime
+        if let clockGap, ahead - clockGap > 60 { reducer.noteWake(at: now) }
+        clockGap = ahead
+    }
+
     /// Recomputes who is out, where everyone sits, and when to look again.
     func rebuild(now: Date = Date()) {
+        noteSleep(now: now)
         reducer.tick(now: now)
         // A circle goes for good once its session has ended and it is out of sight. One
         // that merely tucked itself away keeps its place.
@@ -184,13 +198,13 @@ final class IslandModel {
         let live = bubbles.map(\.session).filter { !$0.isRetiring }
         if live != sessions { sessions = live }
         if let expandedID { refreshDiff(for: expandedID, now: now) }
-        scheduleRebuild(now: now)
+        scheduleRebuild(now: now, awakeLook: awake.update(from: reducer, settings: settings, now: now))
         onChange()
     }
 
     /// Sets the one timer for whatever comes due next.
-    private func scheduleRebuild(now: Date) {
-        var due = [reducer.nextDue]
+    private func scheduleRebuild(now: Date, awakeLook: Date?) {
+        var due = [reducer.nextDue, awakeLook]
         for bubble in bubbles {
             if bubble.session.isRetiring {
                 due.append(bubble.motion.settlesAt)
