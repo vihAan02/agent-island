@@ -6,6 +6,10 @@ struct AwakeSession: Codable, Equatable, Identifiable, Sendable {
         /// When this Claude or Codex session finishes.
         case agent(id: String)
         case date(Date)
+        /// When an app quits, a program ends, or a file has arrived.
+        case app(id: String, name: String)
+        case process(name: String)
+        case download(path: String)
         /// When it is switched off by hand.
         case never
     }
@@ -14,7 +18,7 @@ struct AwakeSession: Codable, Equatable, Identifiable, Sendable {
     /// What to call it: the chat's title. Kept, since the chat can be gone.
     var title = ""
     var startedAt: Date
-    /// When its chat was first found to be gone.
+    /// When its chat, app, or file was first found to be gone.
     var goneSince: Date?
     /// The Claude app's id for the chat, if that is where it is.
     var chat: String?
@@ -124,6 +128,9 @@ struct AwakePolicy: Equatable, Sendable {
                 end = .distantFuture
             case .date(let date):
                 end = date
+            case .app, .process, .download:
+                if session.goneSince == nil { looks.append(now + AwakeEnds.interval) }
+                end = session.goneSince.map { $0 + AwakeEnds.settle } ?? .distantFuture
             case .agent(let id):
                 let progress = progress(id)
                 if let limit = session.limit {

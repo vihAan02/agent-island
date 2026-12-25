@@ -21,12 +21,13 @@ struct AwakePane: View {
                 ForEach(model.awakeChoices) { choice in
                     Toggle(choice.title, isOn: Binding { choice.isOn } set: { model.keepAwake(choice.id, title: choice.title, $0) })
                 }
-                if model.awake.isOn("timer") { Button("Stop the Timer") { model.keepAwake("timer", title: "", false) } }
             } header: {
                 Text("Keep awake until it finishes")
             } footer: {
                 Text("Each switch turns itself off two minutes after its session finishes, background agents included. The Mac stays awake until the last one is done. A command left running in the background counts for half an hour.")
             }
+
+            AwakeTimerSection(model: model, settings: settings)
 
             Section("When Claude needs you") {
                 Picker("When Claude needs you", selection: $settings.awakeWhenNeeded) {

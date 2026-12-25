@@ -97,7 +97,8 @@ enum DevTools {
 
     /// `--probe [seconds]`: runs the watchers with no window, and prints what they find
     /// whenever that changes. With `--keep-awake`, it keeps the Mac awake for the first
-    /// session that turns up.
+    /// session that turns up. With `--until <what>`, it does so until then: `90` for that
+    /// many seconds, `app:<bundle id>`, `program:<name>`, or `file:<path>`.
     private static func probe(_ model: IslandModel, seconds: Int) async {
         let geometry = model.geometry
         print("notch \(geometry.notchRect) \(geometry.hasRealNotch ? "real" : "made up"), circles \(Int(geometry.circleDiameter))pt, panel \(geometry.panelFrame)")
@@ -105,6 +106,16 @@ enum DevTools {
         var last: [String] = []
         let start = Date()
         var keepsAwake = CommandLine.arguments.contains("--keep-awake")
+        if let flag = CommandLine.arguments.firstIndex(of: "--until"), CommandLine.arguments.indices.contains(flag + 1) {
+            let parts = CommandLine.arguments[flag + 1].split(separator: ":", maxSplits: 1).map(String.init)
+            let end: AwakeSession.End = switch parts[0] {
+            case "app": .app(id: parts[1], name: parts[1])
+            case "program": .process(name: parts[1])
+            case "file": .download(path: parts[1])
+            default: .date(Date() + (Double(parts[0]) ?? 0))
+            }
+            Task { model.keepAwake(end) }
+        }
         model.onChange = {
             let now = Date()
             if keepsAwake, let first = model.sessions.first {
@@ -256,6 +267,8 @@ enum DevTools {
         ])
         model.keepAwake(model.sessions[0], true)
         // These pictures get published, and the real list says what runs on this Mac.
+        RunningApps.sample = [.init(id: "com.apple.FinalCut", name: "Final Cut Pro"), .init(id: "com.apple.iWork.Keynote", name: "Keynote")]
+        model.keepAwake(.date(Date() + 3600))
         SleepBlockers.sample = [.init(id: 1, name: "Music", reasons: ["Playing"]), .init(id: 2, name: "backupd", reasons: ["Backing up"])]
         let menu = NSHostingMenu(rootView: IslandMenu(model: model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper))
         try? outline(menu).write(toFile: "\(directory)/menu.txt", atomically: true, encoding: .utf8)

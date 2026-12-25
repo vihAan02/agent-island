@@ -1,0 +1,58 @@
+# Keeping the Mac awake: what is done
+
+Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amphetamine) and PowerProtect 3 are documented to do, and to keep a Mac awake until a chosen agent finishes. This is the checklist. None of Amphetamine's code, its name, or its icon is used.
+
+- **Tested**: built, and seen working on a real Mac.
+- **Built**: built, with unit tests or a dry run, but not yet seen working for real.
+- **Missing**: not built yet.
+
+## Agents
+
+| Feature | Status |
+|---|---|
+| Stay awake until a chosen session finishes | Tested |
+| Count its background agents and commands | Built |
+| When Claude needs you, sleep right away | Tested |
+| When Claude needs you, wait a while first, or stay awake until answered | Built |
+| Sleep through a usage limit, and wake for the reset | Built. The wake needs the lid helper installed |
+
+## Lid helper
+
+| Feature | Status |
+|---|---|
+| Stay awake with the lid closed, on battery or on power | Built |
+| Survive plugging in and unplugging | Built |
+| Sleep 20 seconds after the end if the lid is still closed | Built |
+| Never sleep a plugged-in Mac that has an external display | Built |
+| Go back to normal sleep if the app quits, crashes, or hangs | Built |
+| Wake at a set time | Built |
+| Install, update, and remove | Built |
+
+## a. Sessions
+
+| Feature | Status |
+|---|---|
+| For a set time, or until turned off | Tested |
+| Until a time of day | Built |
+| While an app is open | Tested |
+| While a program runs | Tested |
+| While a file downloads | Tested |
+| Add time to one | Built |
+| Start one when the app opens | Tested |
+| Time left in the menu bar | Built |
+| End when the Mac is put to sleep, or on switching users | Built |
+
+## Still to come
+
+| Group | Status |
+|---|---|
+| b. Display: screen saver, app exceptions, built-in display off under a closed lid | Missing. Keeping the display on is built |
+| c. Safety: a chosen heat level | Missing. The battery limit is tested, and Low Power Mode is built |
+| d. Triggers from the Mac | Missing |
+| e. Triggers from apps | Missing |
+| f. Triggers from devices | Missing |
+| g. Triggers from the network | Missing |
+| h. Rules that combine triggers | Missing |
+| i. Automation: AppleScript, links, Shortcuts, signals, scripts | Missing |
+| j. While away: drives, screen lock, mouse | Missing |
+| k. App: hot keys, notifications, sounds, icon, statistics, logs | Missing. Opening at login is built |

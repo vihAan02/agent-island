@@ -470,6 +470,21 @@ struct AwakePolicyTests {
         #expect(flat.verdict(11).wakeAt == nil && !flat.verdict().isHolding)
     }
 
+    @Test("While an app, a program, or a download goes on, and ten seconds longer")
+    func whileSomethingRuns() {
+        for end in [AwakeSession.End.app(id: "com.apple.TextEdit", name: "TextEdit"), .process(name: "ffmpeg"), .download(path: "/tmp/a.part")] {
+            let policy = AwakePolicy(), now = Self.start
+            var session = AwakeSession(end: end, startedAt: now)
+            #expect(session.id == "timer", "so that one replaces another")
+            let going = policy.verdict(on: [session], power: PowerReading(), now: now + 9000) { _ in nil }
+            #expect(going.isHolding && going.finished.isEmpty)
+            #expect(going.nextLook == now + 9000 + AwakeEnds.interval, "nothing says when it ends, so look again")
+            session.goneSince = now + 9000
+            #expect(policy.verdict(on: [session], power: PowerReading(), now: now + 9009) { _ in nil }.isHolding, "it may only be relaunching")
+            #expect(policy.verdict(on: [session], power: PowerReading(), now: now + 9010) { _ in nil }.finished == ["timer"])
+        }
+    }
+
     // MARK: - Several, and timers
 
     @Test("The last of several lets go")

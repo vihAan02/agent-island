@@ -56,9 +56,18 @@ struct AwakeMenu: View {
                     }
                 }
                 Button("Until I Turn It Off") { model.keepAwake(.never) }
+                Button("Until a Time\u{2026}") { MainWindowController.shared.show(.awake) }
+            }
+            Section("While Something Runs") {
+                Menu("An App Is Open") {
+                    ForEach(RunningApps.all) { app in Button(app.name) { model.keepAwake(.app(id: app.id, name: app.name)) } }
+                }
+                Button("A File Downloads\u{2026}") { AwakeDownload.choose(for: model) }
+                Button("A Program Runs\u{2026}") { MainWindowController.shared.show(.awake) }
             }
             if !awake.sessions.isEmpty {
                 Divider()
+                if case .date = awake.timer?.end { Button("Add 30 Minutes") { model.extendTimer(by: 1800) } }
                 Button("Let This Mac Sleep") { model.letSleep() }
             }
         }
