@@ -35,10 +35,7 @@ final class AwakeController {
     /// Brings back the sessions switched on when the app last ran. `onChange` is called when
     /// the battery, the heat, the lid, or a wake from sleep calls for another look.
     func start(settings: IslandSettings, onChange: @escaping @MainActor @Sendable () -> Void) {
-        sessions = SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey))
-        // Its chat gets time to be found again.
-        for index in sessions.indices { sessions[index].goneSince = nil }
-        sessions.removeAll { if case .date(let date) = $0.end { date <= Date() } else { false } }
+        sessions = Self.restored(SavedList.read(from: UserDefaults.standard.data(forKey: Self.storageKey)), early: sessions, now: Date())
         history.open(IslandPaths.awakeHistory)
         // One still going from last time stays.
         if !isOn("timer"), let end = settings.awakeAtLaunch.end(from: Date()) { turnOn(end) }
@@ -54,6 +51,7 @@ final class AwakeController {
         } onLidChange: { [weak self] state in
             Task { @MainActor in self?.lid = state }
         }
+        save()
         // With idle sleep held off, a Mac that goes to sleep was told to.
         let endTimer: @MainActor @Sendable (Bool) -> Void = { [weak self] isWanted in
             guard let self, isWanted, isOn("timer"), verdict.isHolding else { return }
@@ -77,6 +75,18 @@ final class AwakeController {
                 onChange()
             }
         })
+    }
+
+    /// What was saved and still counts, with what has been switched on since the app was
+    /// opened. A shortcut that opens it can be quicker than `start`.
+    nonisolated static func restored(_ saved: [AwakeSession], early: [AwakeSession], now: Date) -> [AwakeSession] {
+        var sessions = saved.filter { session in
+            if case .date(let date) = session.end, date <= now { return false }
+            return !early.contains { $0.id == session.id }
+        } + early
+        // Its chat gets time to be found again.
+        for index in sessions.indices { sessions[index].goneSince = nil }
+        return sessions
     }
 
     // MARK: - Sleeping
@@ -218,19 +228,19 @@ final class AwakeController {
             sessions = current
             save()
         }
-        let wasHolding = verdict.isHolding
+        let before = verdict, wasHolding = before.isHolding
         var historyLook: Date?
         if new != verdict { verdict = new }
         if new.isHolding {
             wantsNotice = wantsNotice(settings)
             if !wasHolding { onTurn?(AwakeTurn(isAwake: true, why: summary, wantsNotice: wantsNotice)) }
             if settings.awakeKeepsHistory {
-                historyLook = history.note(Set(last.filter { new.holding.contains($0.id) }.map(\.cause)), now: now)
+                historyLook = history.note(last.filter { new.holding.contains($0.id) }.reduce(into: [:]) { $0[$1.causeID] = $1.cause }, now: now)
             } else {
                 history.end("The history was switched off", now: now)
             }
         } else if wasHolding {
-            let why = AwakeTurn.ending(last, new)
+            let why = AwakeTurn.ending(last, new, before: before)
             history.end(why, now: now)
             onTurn?(AwakeTurn(isAwake: false, why: why, wantsNotice: wantsNotice))
         }
@@ -244,7 +254,7 @@ final class AwakeController {
         hold?.setScreen(isHeld ? ScreenCare.Want(saverAfter: saverAfter, exceptions: Set(settings.awakeSaverExceptions.keys), isDark: isDark) : nil)
         hold?.setAway(isHeld ? AwayCare.Want(lockAfter: settings.awakeLockAfter > 0 ? settings.awakeLockAfter : nil,
                                                     moveEvery: settings.awakeMoveEvery > 0 ? settings.awakeMoveEvery : nil,
-                                                    exceptions: Set(settings.awakeSaverExceptions.keys), drives: Set(settings.awakeDrives.keys)) : nil)
+                                                    exceptions: Set(settings.awakeSaverExceptions.keys), drives: Set(settings.awakeDrives.keys), isDark: isDark) : nil)
         // After the hold, which has to take over from the wake before it is forgotten.
         // Once the helper is gone, so is the wake it had set.
         if PowerHelper.isInstalled { hold?.setWake(new.wakeAt) } else if wakeSet != nil { hold?.setWake(nil) }

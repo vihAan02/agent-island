@@ -12,6 +12,20 @@ struct AutomationTests {
         return model
     }
 
+    @Test("What a shortcut switched on while the app was still opening is kept, along with what was saved")
+    func early() {
+        let now = Date()
+        func session(_ end: AwakeSession.End, goneSince: Date? = nil) -> AwakeSession {
+            var session = AwakeSession(end: end, title: "", startedAt: now)
+            session.goneSince = goneSince
+            return session
+        }
+        let chat = session(.agent(id: "a"), goneSince: now - 900), timer = session(.date(now + 60)), over = session(.date(now)), new = session(.date(now + 3600))
+        #expect(AwakeController.restored([chat, timer], early: [], now: now) == [session(.agent(id: "a")), timer])
+        #expect(AwakeController.restored([chat, timer], early: [new], now: now) == [session(.agent(id: "a")), new], "there is one timer, and the later one is it")
+        #expect(AwakeController.restored([over], early: [], now: now).isEmpty && AwakeController.restored([over], early: [new], now: now) == [new])
+    }
+
     @Test("A link starts a timer, gives it longer, and ends it")
     func timer() {
         let model = model()

@@ -4,7 +4,7 @@ import SwiftUI
 struct GeneralPane: View {
     @Bindable var settings: IslandSettings
     let hotKeys: HotKeys
-    @State private var mayNotify = true
+    @State private var recorder = KeyRecorder()
     @State private var refused: Set<HotKeys.Action> = []
 
     var body: some View {
@@ -33,13 +33,7 @@ struct GeneralPane: View {
             }
 
             Section {
-                Toggle("Show a notification", isOn: $settings.awakeNotifies)
-                if settings.awakeNotifies, !mayNotify {
-                    HStack {
-                        Text("macOS does not let Agent Island show any yet.").font(.callout).foregroundStyle(.secondary)
-                        Button("Allow\u{2026}") { Task { await allow() } }
-                    }
-                }
+                NoticeChoice(isWanted: settings.awakeNotifies) { Toggle("Show a notification", isOn: $settings.awakeNotifies) }
                 sound("Sound when it starts", $settings.awakeStartSound)
                 sound("Sound when it ends", $settings.awakeEndSound)
             } header: {
@@ -51,14 +45,8 @@ struct GeneralPane: View {
             Section {
                 ForEach(HotKeys.Action.allCases) { action in
                     LabeledContent(action.title) {
-                        HotKeyField(key: settings.hotKeys[action.rawValue]) { isRecording in
-                            // The keys already chosen can be typed as well, to move one.
-                            if isRecording { hotKeys.set([:]) } else { apply() }
-                        } choose: { key in
-                            for other in settings.hotKeys where other.value.isSameKey(as: key) { settings.hotKeys[other.key] = nil }
-                            settings.hotKeys[action.rawValue] = key
-                            apply()
-                        }
+                        Button(recorder.action == action ? "Press the keys\u{2026}" : settings.hotKeys[action.rawValue]?.words ?? "None") { record(action) }
+                            .monospacedDigit()
                     }
                     if refused.contains(action) {
                         Text("Another app already has that key.").font(.callout).foregroundStyle(IslandStyle.error)
@@ -72,9 +60,8 @@ struct GeneralPane: View {
         }
         .formStyle(.grouped)
         .navigationTitle("General")
-        .task { mayNotify = await Notices.isAllowed() }
-        .onChange(of: settings.awakeNotifies) { if settings.awakeNotifies { Task { await allow() } } }
         .onAppear { apply() }
+        .onDisappear { if let action = recorder.action { record(action) } }
     }
 
     private func chooseImage() {
@@ -84,10 +71,21 @@ struct GeneralPane: View {
         if MenuIcon.keep(url) { settings.menuIconVersion += 1 } else { NSSound.beep() }
     }
 
-    private func allow() async {
-        let wasRefused = await Notices.isRefused()
-        mayNotify = await Notices.ask()
-        if wasRefused, !mayNotify, let page = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(page) }
+    /// Takes the next keys pressed for this one, or leaves it as it was after a second click.
+    private func record(_ action: HotKeys.Action) {
+        guard recorder.action != action else {
+            recorder.stop()
+            return apply()
+        }
+        // The keys already chosen can be typed as well, to move one.
+        hotKeys.set([:])
+        recorder.start(action) { answer in
+            if case .chosen(let key) = answer {
+                for other in settings.hotKeys where other.value.isSameKey(as: key) { settings.hotKeys[other.key] = nil }
+                settings.hotKeys[action.rawValue] = key
+            }
+            apply()
+        }
     }
 
     private func apply() { refused = hotKeys.set(settings.hotKeys) }
@@ -103,44 +101,28 @@ struct GeneralPane: View {
     }
 }
 
-/// Shows a key, and takes the next one pressed after a click.
-private struct HotKeyField: View {
-    let key: HotKey?
-    let record: (Bool) -> Void
-    let choose: (HotKey?) -> Void
-    @State private var monitor: Any?
+/// A choice about notifications. Has macOS ask as soon as they are wanted, and says so for as
+/// long as it lets none through.
+struct NoticeChoice<Choice: View>: View {
+    let isWanted: Bool
+    @ViewBuilder let choice: Choice
+    @State private var isAllowed = true
 
     var body: some View {
-        Button(monitor != nil ? "Press the keys\u{2026}" : key?.words ?? "None") { monitor == nil ? start() : stop() }
-            .monospacedDigit()
-            .onDisappear { if monitor != nil { stop() } }
-    }
-
-    private func start() {
-        record(true)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let code = event.keyCode, flags = event.modifierFlags, characters = event.charactersIgnoringModifiers
-            MainActor.assumeIsolated { press(code, flags, characters) }
-            return nil
+        choice
+            .task { isAllowed = await Notices.isAllowed() }
+            .onChange(of: isWanted) { if isWanted { Task { await allow() } } }
+        if isWanted, !isAllowed {
+            HStack {
+                Text("macOS does not let Agent Island show any yet.").font(.callout).foregroundStyle(.secondary)
+                Button("Allow\u{2026}") { Task { await allow() } }
+            }
         }
     }
 
-    private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        record(false)
-    }
-
-    private func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags, _ characters: String?) {
-        let isPlain = flags.isDisjoint(with: [.command, .control, .option])
-        if isPlain, code == 53 { return stop() }
-        if isPlain, code == 51 || code == 117 {
-            stop()
-            return choose(nil)
-        }
-        // One that would only be typing is not taken.
-        guard let key = HotKey(code: code, flags: flags, characters: characters) else { return NSSound.beep() }
-        stop()
-        choose(key)
+    private func allow() async {
+        let wasRefused = await Notices.isRefused()
+        isAllowed = await Notices.ask()
+        if wasRefused, !isAllowed, let page = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(page) }
     }
 }

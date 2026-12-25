@@ -118,10 +118,12 @@ struct TriggerEditor: View {
                         Text("Stays on").tag(Bool?.some(true))
                         Text("May turn off").tag(Bool?.some(false))
                     }
-                    Picker("Notification", selection: $trigger.notifies) {
-                        Text("As on the General page").tag(Bool?.none)
-                        Text("Show").tag(Bool?.some(true))
-                        Text("Do not show").tag(Bool?.some(false))
+                    NoticeChoice(isWanted: trigger.notifies == true) {
+                        Picker("Notification", selection: $trigger.notifies) {
+                            Text("As on the General page").tag(Bool?.none)
+                            Text("Show").tag(Bool?.some(true))
+                            Text("Do not show").tag(Bool?.some(false))
+                        }
                     }
                     if trigger.display != false {
                         Picker("Screen saver", selection: $trigger.saverAfter) {
@@ -291,10 +293,13 @@ private struct ConditionRow: View {
         case .address(let text):
             VStack(alignment: .trailing, spacing: 6) {
                 HStack { yesOrNo; field("192.168.1.", text) { .address($0) } }
-                Text("A whole address, the start of one, or a range such as 10.0.0.0/8.").font(.callout).foregroundStyle(.secondary)
+                addressHint
             }
         case .nameServer(let text):
-            HStack { yesOrNo; field("1.1.1.1", text) { .nameServer($0) } }
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack { yesOrNo; field("1.1.1.1", text) { .nameServer($0) } }
+                if !text.isEmpty, !condition.isComplete { addressHint }
+            }
         case .traffic(let bound, let kilobytes):
             number(bound, kilobytes, 10...100_000, step: kilobytes < 1000 ? 10 : 500, unit: " KB/s") { .traffic($0, kilobytes: $1) }
         case .port(let port, let isLocal):
@@ -313,6 +318,10 @@ private struct ConditionRow: View {
         default:
             yesOrNo
         }
+    }
+
+    private var addressHint: some View {
+        Text("A whole address, the start of one with the dot after it, or a range such as 10.0.0.0/8.").font(.callout).foregroundStyle(.secondary)
     }
 
     private func field(_ example: String, _ text: String, _ kind: @escaping (String) -> Condition.Kind) -> some View {

@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Observation
 
 /// A key that works in every app.
 struct HotKey: Codable, Equatable, Hashable, Sendable {
@@ -94,5 +95,55 @@ final class HotKeys {
     isolated deinit {
         registered.values.forEach { UnregisterEventHotKey($0) }
         if let handler { RemoveEventHandler(handler) }
+    }
+}
+
+/// Takes the next keys pressed, for one action at a time.
+@MainActor
+@Observable
+final class KeyRecorder {
+    enum Answer: Equatable {
+        /// Nil to have none.
+        case chosen(HotKey?)
+        case leftAlone
+    }
+
+    /// What the keys will be for.
+    private(set) var action: HotKeys.Action?
+    @ObservationIgnored private var monitor: Any?
+    @ObservationIgnored private var answer: (Answer) -> Void = { _ in }
+
+    /// Takes over from any other that was waiting, which stays as it was.
+    func start(_ action: HotKeys.Action, answer: @escaping (Answer) -> Void) {
+        (self.action, self.answer) = (action, answer)
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let code = event.keyCode, flags = event.modifierFlags, characters = event.charactersIgnoringModifiers
+            MainActor.assumeIsolated { self?.press(code, flags, characters) }
+            return nil
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        (monitor, action, answer) = (nil, nil, { _ in })
+    }
+
+    func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags, _ characters: String?) {
+        let isPlain = flags.isDisjoint(with: [.command, .control, .option]), key = HotKey(code: code, flags: flags, characters: characters)
+        let answer = self.answer
+        if isPlain, code == kVK_Escape {
+            stop()
+            answer(.leftAlone)
+        } else if isPlain, code == kVK_Delete || code == kVK_ForwardDelete {
+            stop()
+            answer(.chosen(nil))
+        } else if let key {
+            stop()
+            answer(.chosen(key))
+        } else {
+            // One that would only be typing is not taken.
+            NSSound.beep()
+        }
     }
 }

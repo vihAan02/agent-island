@@ -14,6 +14,8 @@ final class AwayCare {
         var exceptions: Set<String> = []
         /// The ids of the drives to keep from sleeping, whether or not anyone is here.
         var drives: Set<String> = []
+        /// The lid is closed, with no other display to use.
+        var isDark = false
 
         var isNothing: Bool { lockAfter == nil && moveEvery == nil && drives.isEmpty }
     }
@@ -48,7 +50,7 @@ final class AwayCare {
         guard let want else { return }
         let now = Date()
         switch Self.step(want, idle: Idle.time, sinceMove: Idle.move.map { now.timeIntervalSince($0.at) }, inFront: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-                         isLocked: ScreenLock.isLocked) {
+                         isLocked: ScreenLock.isLocked, isSaverOn: ScreenCare.isSaverOn) {
         case .lock: ScreenLock.lock()
         case .move: Idle.moveMouse()
         case nil: break
@@ -56,11 +58,12 @@ final class AwayCare {
         for drive in want.drives { drives.touch(drive) }
     }
 
-    nonisolated static func step(_ want: Want, idle: TimeInterval, sinceMove: TimeInterval?, inFront: String?, isLocked: Bool) -> Step? {
+    nonisolated static func step(_ want: Want, idle: TimeInterval, sinceMove: TimeInterval?, inFront: String?, isLocked: Bool, isSaverOn: Bool) -> Step? {
         // Nothing sees the mouse move on a locked screen.
         if isLocked { return nil }
         if let after = want.lockAfter, idle >= after, inFront.map(want.exceptions.contains) != true { return .lock }
-        if let every = want.moveEvery, idle >= every, sinceMove.map({ $0 >= every }) ?? true { return .move }
+        // It would light the screen up under a closed lid, and end the screen saver.
+        if let every = want.moveEvery, idle >= every, !want.isDark, !isSaverOn, sinceMove.map({ $0 >= every }) ?? true { return .move }
         return nil
     }
 }
@@ -134,13 +137,17 @@ final class DriveKeeper {
     private var last: [String: Date] = [:]
     /// A drive that sleeps, or a server that is gone, can take a long time to answer.
     private var busy: Set<String> = []
+    private let find: @Sendable (String) -> URL?
+
+    init(find: @escaping @Sendable (String) -> URL? = { Devices.folder(ofDrive: $0) }) { self.find = find }
 
     func touch(_ id: String, now: Date = Date()) {
-        guard !busy.contains(id), now.timeIntervalSince(last[id] ?? .distantPast) >= Self.interval - 5, let folder = Devices.folder(ofDrive: id) else { return }
+        guard !busy.contains(id), now.timeIntervalSince(last[id] ?? .distantPast) >= Self.interval - 5 else { return }
         last[id] = now
         busy.insert(id)
-        Task {
-            _ = await Task.detached(priority: .utility) { Self.write(in: folder) }.value
+        Task { [find] in
+            // Finding it asks every drive there is, so that waits elsewhere too.
+            await Task.detached(priority: .utility) { _ = find(id).map(Self.write) }.value
             busy.remove(id)
         }
     }

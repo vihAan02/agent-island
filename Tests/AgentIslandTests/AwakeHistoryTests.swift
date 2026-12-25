@@ -4,6 +4,14 @@ import Testing
 
 @testable import AgentIsland
 
+private extension AwakeHistory {
+    /// For things that keep their names.
+    @discardableResult
+    func note(_ names: [String], now: Date = Date(), uptime: TimeInterval = 0) -> Date? {
+        note(Dictionary(uniqueKeysWithValues: names.map { ($0, $0) }), now: now, uptime: uptime)
+    }
+}
+
 @MainActor
 @Suite("The history, and the menu bar icon")
 struct AwakeHistoryTests {
@@ -36,6 +44,28 @@ struct AwakeHistoryTests {
         #expect(span.seconds == 260 && span.causes == ["Repo audit": 200, "Desk": 160] && span.names == ["Repo audit", "Desk"])
         #expect(span.startedAt == start && span.endedAt == start + 760)
         #expect(opened().spans == history.spans)
+    }
+
+    @Test("A chat that gets another name takes its time along, and leaves that of others by the old name")
+    func renamed() {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let history = opened(), start = Self.start
+        history.note(["a": "A session", "b": "A session"], now: start, uptime: 0)
+        #expect(history.spans[0].causes == ["A session": 0])
+        // For the next 40 of these seconds, only one of the two.
+        history.note(["a": "A session"], now: start + 100, uptime: 100)
+        history.note(["a": "A session", "b": "A session"], now: start + 140, uptime: 140)
+        #expect(history.spans[0].causes == ["A session": 140], "two by one name count once")
+        history.note(["a": "Repo audit", "b": "A session"], now: start + 150, uptime: 150)
+        #expect(history.spans[0].causes == ["Repo audit": 150, "A session": 110])
+        history.end("Repo audit finished", now: start + 160, uptime: 160)
+        #expect(history.spans[0].causes == ["Repo audit": 160, "A session": 120])
+        // The next stretch knows nothing of it.
+        history.note(["b": "A session"], now: start + 200, uptime: 200)
+        history.end("A session finished", now: start + 210, uptime: 210)
+        #expect(history.spans[1].causes == ["A session": 10])
+        func timer(_ end: AwakeSession.End) -> String { AwakeSession(end: end, title: "", startedAt: start).causeID }
+        #expect(timer(.never) != timer(.process(name: "ffmpeg")) && timer(.date(start)) == timer(.date(start + 60)))
     }
 
     @Test("After a crash, it says so, and has lost five minutes at most")

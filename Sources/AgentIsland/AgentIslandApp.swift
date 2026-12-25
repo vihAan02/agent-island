@@ -38,6 +38,9 @@ final class AppEnvironment {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panelController: PanelController?
+    /// The links that opened the app, which macOS hands over before it has launched. Nil once
+    /// it has.
+    private var earlyLinks: [AwakeLink]? = []
 
     /// Posted by a second copy of the app, launched from somewhere else, asking this
     /// one to show its window before the second copy quits.
@@ -70,8 +73,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppEnvironment.shared.hooks.updateInstalledHooks()
             model.start()
             AppEnvironment.shared.hotKeys.set(model.settings.hotKeys)
-            openWindowAtLaunchIfWanted()
+            // Whoever opened a link did not ask to see the app.
+            if earlyLinks?.isEmpty != false { openWindowAtLaunchIfWanted() }
         }
+        for link in earlyLinks ?? [] where !model.follow(link) {
+            // The chats are only being found now.
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                model.follow(link)
+            }
+        }
+        earlyLinks = nil
         DistributedNotificationCenter.default().addObserver(forName: Self.openWindow, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { MainWindowController.shared.show() }
         }
@@ -89,7 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `agentisland://` links.
     func application(_ application: NSApplication, open urls: [URL]) {
-        for link in urls.compactMap(AwakeLink.init) { AppEnvironment.shared.model.follow(link) }
+        let links = urls.compactMap(AwakeLink.init)
+        if earlyLinks == nil { links.forEach { AppEnvironment.shared.model.follow($0) } } else { earlyLinks? += links }
     }
 
     func applicationWillTerminate(_ notification: Notification) { AppEnvironment.shared.model.awake.stop() }

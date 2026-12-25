@@ -34,6 +34,20 @@ struct AwakeTurnTests {
         #expect(ending(agent) { ($0.finished, $0.silent) = (["a"], ["a"]) } == "Repo audit has not been heard from for hours")
     }
 
+    @Test("Names what has just let the Mac sleep, not what already did")
+    func endingsWithOthers() {
+        func chat(_ id: String) -> AwakeSession { AwakeSession(end: .agent(id: id), title: "Chat \(id)", startedAt: Self.now) }
+        func verdict(resting: Set<String> = [], finished: Set<String> = []) -> AwakePolicy.Verdict {
+            var verdict = AwakePolicy.Verdict()
+            (verdict.resting, verdict.finished) = (resting, finished)
+            return verdict
+        }
+        let a = chat("a"), b = chat("b"), before = verdict(resting: ["a"])
+        #expect(AwakeTurn.ending([a, b], verdict(resting: ["a", "b"]), before: before) == "Chat b needs you")
+        #expect(AwakeTurn.ending([a, b], verdict(resting: ["a"], finished: ["b"]), before: before) == "Chat b finished")
+        #expect(AwakeTurn.ending([a], verdict(resting: ["a"]), before: before) == "Ended by hand", "the other was switched off")
+    }
+
     @Test("After a usage limit, it says whether the Mac will wake for the reset, and if not, why")
     func limits() {
         var session = AwakeSession(end: .agent(id: "a"), title: "Repo audit", startedAt: Self.now)
@@ -90,6 +104,38 @@ struct AwakeTurnTests {
         #expect(HotKey(code: UInt16(kVK_F19), flags: [], characters: nil)?.words == "F19")
         #expect(HotKey(code: UInt16(kVK_Space), flags: .option, characters: " ")?.words == "\u{2325}Space")
         #expect(HotKey(code: 200, flags: .command, characters: "") == nil)
+    }
+
+    @Test("Only one field waits for keys at a time")
+    func recording() {
+        let recorder = KeyRecorder()
+        var answers: [String] = []
+        func start(_ action: HotKeys.Action) {
+            recorder.start(action) { answer in
+                #expect(recorder.action == nil, "it is done by then")
+                switch answer {
+                case .chosen(let key): answers.append("\(action.rawValue) \(key?.words ?? "none")")
+                case .leftAlone: answers.append("\(action.rawValue) as it was")
+                }
+            }
+        }
+        start(.awake)
+        start(.window)
+        #expect(recorder.action == .window)
+        recorder.press(40, .shift, "K")
+        #expect(recorder.action == .window && answers.isEmpty, "that is only typing")
+        recorder.press(40, [.command, .control], "k")
+        recorder.press(40, [.command, .control], "k")
+        #expect(answers == ["window \u{2303}\u{2318}K"], "one answer, for the last one clicked")
+        start(.triggers)
+        recorder.press(UInt16(kVK_Escape), [], "\u{1b}")
+        start(.triggers)
+        recorder.press(UInt16(kVK_Delete), [], "\u{8}")
+        #expect(answers.dropFirst() == ["triggers as it was", "triggers none"])
+        start(.awake)
+        recorder.stop()
+        recorder.press(40, .command, "k")
+        #expect(recorder.action == nil && answers.count == 3)
     }
 
     @Test("macOS takes the keys, and pressing one does its own thing and no other")
