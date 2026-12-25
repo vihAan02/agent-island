@@ -10,6 +10,8 @@ extension Condition.Kind {
         ("Time", [.schedule(days: Set(2...6), from: 9 * 60, to: 17 * 60), .meeting]),
         ("This Mac", [.onBattery, .battery(.atLeast, percent: 50), .lowPowerMode, .displays(.atLeast, 2), .mirroring,
                       .idle(.atMost, minutes: 10), .cpu(.atLeast, percent: 50), .sound, .capture, .focus]),
+        ("Apps and Scripts", [.app(id: "", name: ""), .appInFront(id: "", name: ""), .program(name: ""), .folder(path: "", minutes: 5),
+                              .signal(name: "", minutes: 5), .script(path: "", seconds: 30)]),
     ]
 
     var title: String {
@@ -26,6 +28,12 @@ extension Condition.Kind {
         case .sound: "Sound"
         case .capture: "Camera or microphone"
         case .focus: "Focus with the Agent Island filter"
+        case .app: "App"
+        case .appInFront: "App in front"
+        case .program: "Program"
+        case .folder: "Folder"
+        case .signal: "Signal"
+        case .script: "Script"
         }
     }
 
@@ -36,6 +44,10 @@ extension Condition.Kind {
         case .onBattery: ("On battery", "Plugged in")
         case .sound: ("Playing", "Silent")
         case .capture: ("In use", "Not in use")
+        case .app: ("Open", "Closed")
+        case .appInFront: ("In front", "Not in front")
+        case .program: ("Running", "Not running")
+        case .folder: ("Changing", "Quiet")
         default: ("On", "Off")
         }
     }
@@ -65,8 +77,24 @@ extension Condition {
         case .displays(let bound, let count): "\(bound.label.capitalizedFirst) \(count) \(count == 1 ? "display" : "displays")"
         case .idle(let bound, let minutes): "Idle \(bound.label) \(minutes) min"
         case .cpu(let bound, let percent): "CPU load \(bound.label) \(percent)%"
-        case .onBattery: isNot ? kind.choices.no : kind.choices.yes
-        default: "\(kind.title) \((isNot ? kind.choices.no : kind.choices.yes).lowercased())"
+        case .onBattery: choice
+        case .app(_, let name), .appInFront(_, let name), .program(let name), .signal(let name, _):
+            "\(name.isEmpty ? kind.title : name) \(choice.lowercased())"
+        case .folder(let path, _), .script(let path, _):
+            "\(path.isEmpty ? kind.title : (path as NSString).lastPathComponent) \(choice.lowercased())"
+        default: "\(kind.title) \(choice.lowercased())"
+        }
+    }
+
+    private var choice: String { isNot ? kind.choices.no : kind.choices.yes }
+
+    /// Whether everything it needs has been filled in.
+    var isComplete: Bool {
+        switch kind {
+        case .app(let id, _), .appInFront(let id, _): !id.isEmpty
+        case .program(let name), .signal(let name, _): !name.trimmingCharacters(in: .whitespaces).isEmpty
+        case .folder(let path, _), .script(let path, _): !path.isEmpty
+        default: true
         }
     }
 }

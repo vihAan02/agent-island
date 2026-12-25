@@ -57,6 +57,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.agentisland.app</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>agentisland</string></array>
+        </dict>
+    </array>
     <!-- Asked for only by a trigger that needs it. -->
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>A trigger can keep this Mac awake while one of your meetings is on. Your events are never saved or sent anywhere.</string>

@@ -76,11 +76,21 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | A meeting is on | Built. Needs permission to see the calendars |
 | A Focus with the app's filter | Built |
 
+## e. Triggers from apps and scripts
+
+| Feature | Status |
+|---|---|
+| An app is open | Tested |
+| An app is in front | Built |
+| A program runs | Tested |
+| A folder changes | Tested |
+| A signal that expires by itself | Tested through the hook helper. As a link, built |
+| A script that prints on or off | Tested |
+
 ## Still to come
 
 | Group | Status |
 |---|---|
-| e. Triggers from apps | Missing |
 | f. Triggers from devices | Missing |
 | g. Triggers from the network | Missing |
 | h. Rules that combine triggers | Missing |

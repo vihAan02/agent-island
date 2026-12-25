@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The user's triggers: what each goes by, and whether it holds right now.
 struct TriggersPane: View {
@@ -103,7 +104,7 @@ struct TriggerEditor: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(trigger.rule.all.isEmpty)
+                .disabled(trigger.rule.all.isEmpty || !trigger.rule.all.allSatisfy(\.isComplete))
             }
             .padding(14)
         }
@@ -183,9 +184,45 @@ private struct ConditionRow: View {
             number(bound, minutes, 1...240, step: 1, unit: " min") { .idle($0, minutes: $1) }
         case .cpu(let bound, let percent):
             number(bound, percent, 5...100, step: 5, unit: "%") { .cpu($0, percent: $1) }
+        case .app(let id, let name):
+            HStack { yesOrNo; AppChooser(id: id, name: name) { condition.kind = .app(id: $0, name: $1) } }
+        case .appInFront(let id, let name):
+            HStack { yesOrNo; AppChooser(id: id, name: name) { condition.kind = .appInFront(id: $0, name: $1) } }
+        case .program(let name):
+            HStack { yesOrNo; field("ffmpeg", name) { .program(name: $0) } }
+        case .folder(let path, let minutes):
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack { yesOrNo; PathChooser(path: path, isFolder: true) { condition.kind = .folder(path: $0, minutes: minutes) } }
+                Stepper("in the last \(minutes) min", value: Binding { minutes } set: { condition.kind = .folder(path: path, minutes: $0) }, in: 1...240)
+            }
+        case .signal(let name, let minutes):
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack { yesOrNo; field("build", name) { .signal(name: $0, minutes: minutes) } }
+                Stepper(minutes == 0 ? "until told otherwise" : "for up to \(minutes) min", value: Binding { minutes } set: { condition.kind = .signal(name: name, minutes: $0) }, in: 0...240)
+                Button("Copy the Command") { copyCommand(name) }.disabled(!condition.isComplete)
+            }
+        case .script(let path, let seconds):
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack { yesOrNo; PathChooser(path: path, isFolder: false) { condition.kind = .script(path: $0, seconds: seconds) } }
+                Stepper("run every \(seconds) s", value: Binding { seconds } set: { condition.kind = .script(path: path, seconds: $0) }, in: 10...3600, step: 10)
+                Text("It has to print on or off.").font(.callout).foregroundStyle(.secondary)
+            }
         default:
             yesOrNo
         }
+    }
+
+    private func field(_ example: String, _ text: String, _ kind: @escaping (String) -> Condition.Kind) -> some View {
+        TextField(condition.kind.title, text: Binding { text } set: { condition.kind = kind($0) }, prompt: Text(example))
+            .labelsHidden()
+            .frame(width: 150)
+    }
+
+    private func copyCommand(_ name: String) {
+        var link = URLComponents(string: "agentisland://signal")!
+        link.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "state", value: "on")]
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("open -g '\(link.string!.replacing("'", with: "%27"))'", forType: .string)
     }
 
     private var yesOrNo: some View {
@@ -208,6 +245,42 @@ private struct ConditionRow: View {
             Stepper("\(value)\(unit)", value: Binding { value } set: { condition.kind = kind(bound, $0) }, in: range, step: step)
                 .monospacedDigit()
         }
+    }
+}
+
+private struct AppChooser: View {
+    let id: String
+    let name: String
+    let choose: (String, String) -> Void
+
+    var body: some View {
+        Menu(id.isEmpty ? "Choose\u{2026}" : name) {
+            ForEach(RunningApps.all) { app in Button(app.name) { choose(app.id, app.name) } }
+            Divider()
+            Button("Another App\u{2026}") {
+                let panel = NSOpenPanel()
+                panel.allowedContentTypes = [.application]
+                panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                guard panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier else { return }
+                choose(id, url.deletingPathExtension().lastPathComponent)
+            }
+        }
+        .fixedSize()
+    }
+}
+
+private struct PathChooser: View {
+    let path: String
+    let isFolder: Bool
+    let choose: (String) -> Void
+
+    var body: some View {
+        Button(path.isEmpty ? "Choose\u{2026}" : (path as NSString).lastPathComponent) {
+            let panel = NSOpenPanel()
+            (panel.canChooseDirectories, panel.canChooseFiles) = (isFolder, !isFolder)
+            if panel.runModal() == .OK, let url = panel.url { choose(url.path) }
+        }
+        .help(path)
     }
 }
 
