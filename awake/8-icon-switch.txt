@@ -1,0 +1,9 @@
+   1s  agent one works, nothing switched on       may sleep
+   2s  right-click on the icon                    held awake
+   3s  agent two starts later                     held awake
+   4s  agent one finishes                         held awake
+  25s  agent two finishes                         held awake
+ 135s  just before two minutes are over           held awake
+ 146s  121s after the last one finished           may sleep
+ 147s  right-click again, nobody at work          held awake
+ 148s  and once more                              may sleep
