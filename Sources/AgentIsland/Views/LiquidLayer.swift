@@ -21,7 +21,8 @@ struct LiquidShape: Equatable {
         var fluidity: Double
     }
 
-    var size = CGSize.zero
+    /// As much of the window as there is anything to draw in.
+    var frame = CGRect.zero
     var notch = Path()
     var circles: [CGRect] = []
     var card: Body?
@@ -35,22 +36,31 @@ struct LiquidShape: Equatable {
 
     init(geometry: NotchGeometry, circles layouts: [CircleLayout], card: CardFrame?, meters: MetersFrame? = nil) {
         let layouts = layouts.filter { $0.progress > 0.01 }
-        // Only as tall as it needs to be.
-        size = CGSize(width: geometry.panelFrame.width, height: max(geometry.islandRect.maxY + 16, (card?.visible.maxY ?? 0) + 8, (meters?.visible.maxY ?? 0) + 8).rounded())
-        notch = geometry.outline(hanging: ((meters?.visible.height ?? 0) * 4).rounded() / 4)
         circles = layouts.map { Self.round($0.rect) }
         self.card = card.map { Body(rect: Self.round($0.visible), cornerRadius: $0.cornerRadius) }
-
+        // At a side the island itself grows. At the top, the meters hang from it.
+        let island = geometry.isVertical ? Self.round(meters?.visible ?? geometry.islandRect) : geometry.islandRect
+        if geometry.isVertical {
+            notch = NotchGeometry.pill(island)
+            let bodies = circles + [self.card?.rect].compactMap(\.self)
+            // Never past the window, which would push everything in it aside.
+            frame = bodies.reduce(island) { $0.union($1) }.insetBy(dx: -12, dy: -12).integral
+                .intersection(CGRect(origin: .zero, size: geometry.panelFrame.size))
+        } else {
+            notch = geometry.outline(hanging: ((meters?.visible.height ?? 0) * 4).rounded() / 4)
+            // Only as tall as it needs to be.
+            let height = max(geometry.islandRect.maxY + 16, (card?.visible.maxY ?? 0) + 8, (meters?.visible.maxY ?? 0) + 8).rounded()
+            frame = CGRect(x: 0, y: 0, width: geometry.panelFrame.width, height: height)
+        }
         var wall = notch
         if geometry.form != .pill {
             // The bezel above the screen is as black as the notch, and flows with it.
             let top = geometry.islandRect.insetBy(dx: -6, dy: 0)
             wall.addRect(CGRect(x: top.minX, y: -30, width: top.width, height: 30))
         }
-
         for (index, circle) in layouts.enumerated() {
             let rect = circles[index], disc = Path(ellipseIn: rect)
-            join(disc, rect, wall, geometry.islandRect, circle.fluidity)
+            join(disc, rect, wall, island, circle.fluidity)
             for (neighbour, other) in zip(layouts, circles).dropFirst(index + 1) {
                 join(disc, rect, Path(ellipseIn: other), other, circle.fluidity(with: neighbour))
             }
@@ -84,6 +94,7 @@ struct LiquidLayer: View, @MainActor Equatable {
 
     var body: some View {
         Canvas { context, _ in
+            context.translateBy(x: -shape.frame.minX, y: -shape.frame.minY)
             for neck in shape.necks {
                 var context = context
                 context.clip(to: Path(neck.bounds))
@@ -95,7 +106,8 @@ struct LiquidLayer: View, @MainActor Equatable {
             shape.circles.forEach { context.fill(Path(ellipseIn: $0), with: .color(.black)) }
             if let card = shape.card { context.fill(card.path, with: .color(.black)) }
         }
-        .frame(width: shape.size.width, height: shape.size.height)
+        .frame(width: shape.frame.width, height: shape.frame.height)
+        .offset(x: shape.frame.minX, y: shape.frame.minY)
         .allowsHitTesting(false)
     }
 }

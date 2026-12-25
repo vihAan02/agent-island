@@ -45,7 +45,7 @@ final class PanelController {
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                model.geometry = .current()
+                model.placeIsland()
                 // Now, since nothing is drawn while the panel is on a screen that has gone. And
                 // the system may have moved the panel though the notch is where it was.
                 self?.follow()
@@ -53,23 +53,22 @@ final class PanelController {
         }
     }
 
-    /// Fits the panel to what the island shows. It is only as tall as the menu bar
-    /// strip until a card opens: a small window is cheaper to keep on screen.
+    /// Fits the panel to what the island shows. It is only the strip the circles are in
+    /// until something opens: a small window is cheaper to keep on screen.
     private func follow() {
-        let frame = model.geometry.panelFrame
-        let height = model.cardID == nil ? model.geometry.compactHeight : frame.height
-        let wanted = CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+        let wanted = model.isAnythingOut ? model.geometry.panelFrame : model.geometry.compactFrame
         if panel.frame != wanted {
             // The card's field is gone; typing goes back to wherever it was.
             if model.cardID == nil { panel.makeFirstResponder(nil) }
             panel.setFrame(wanted, display: false)
         }
-        listen(!model.bubbles.isEmpty)
+        // The rings at a side can be clicked with no circle there.
+        listen(!model.bubbles.isEmpty || model.geometry.isVertical)
         // A circle may have slid out from under a pointer that is holding still.
         pointerMoved()
     }
 
-    /// Watches the pointer for as long as there is a circle for it to meet. These
+    /// Watches the pointer for as long as there is something for it to meet. These
     /// only see events bound for other apps; the view reports the ones that are ours.
     private func listen(_ on: Bool) {
         guard on == monitors.isEmpty else { return }
@@ -89,10 +88,11 @@ final class PanelController {
     }
 
     private func pointerMoved() {
-        let frame = panel.frame, pointer = NSEvent.mouseLocation
-        let point = CGPoint(x: pointer.x - frame.minX, y: frame.maxY - pointer.y)
+        let whole = model.geometry.panelFrame, pointer = NSEvent.mouseLocation
+        let point = CGPoint(x: pointer.x - whole.minX, y: whole.maxY - pointer.y)
         // A little slack around the strip, for a pointer on its way to the card.
-        let isNear = CGRect(origin: .zero, size: frame.size).insetBy(dx: -4, dy: -12).contains(point)
+        let slack = model.geometry.turned(CGPoint(x: -4, y: -12))
+        let isNear = panel.frame.insetBy(dx: slack.x, dy: slack.y).contains(pointer)
         model.setPointer(isNear ? point : nil)
         // The menu bar gets every click that is not on a circle or the card.
         let isOurs = isNear && model.takesClicks(at: point) || model.press != nil

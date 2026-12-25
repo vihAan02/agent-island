@@ -6,9 +6,29 @@ struct IslandPane: View {
     /// Whether macOS lets the app paste into Claude. Read when the page shows and each
     /// time the app comes back from System Settings.
     @State private var isAllowed = ChatPaster.isAllowed
+    @State private var screens = IslandScreen.all
 
     var body: some View {
+        let isAtTop = settings.dock.edge == .top, island = isAtTop ? "notch" : "island"
         Form {
+            Section {
+                Picker("Sits at", selection: $settings.dock.edge) {
+                    ForEach(IslandEdge.allCases) { Text($0.title) }
+                }
+                .pickerStyle(.segmented)
+
+                if screens.count > 1 {
+                    Picker("Display", selection: $settings.dock.display) {
+                        Text("Automatic").tag(String?.none)
+                        ForEach(screens, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
+                    }
+                }
+            } header: {
+                Text("Position")
+            } footer: {
+                Text("On this Mac's own display, the top is the notch. On any other display the island floats just clear of the edge. At a side it stands on end, as narrow as one circle, and shows your usage as three rings.")
+            }
+
             Section {
                 Toggle(isOn: $settings.watchClaude) {
                     Text("Claude Code")
@@ -21,7 +41,7 @@ struct IslandPane: View {
             } header: {
                 Text("Watch")
             } footer: {
-                Text("Switching an agent off sends its circles back into the notch straight away.")
+                Text("Switching an agent off sends its circles back into the \(island) straight away.")
             }
 
             Section {
@@ -31,8 +51,8 @@ struct IslandPane: View {
                 .pickerStyle(.radioGroup)
 
                 Picker("New circles appear", selection: $settings.newCircleSide) {
-                    Text("Left of the notch").tag(IslandSide.left)
-                    Text("Right of the notch").tag(IslandSide.right)
+                    Text(isAtTop ? "Left of the notch" : "Above the island").tag(IslandSide.left)
+                    Text(isAtTop ? "Right of the notch" : "Below the island").tag(IslandSide.right)
                 }
                 .pickerStyle(.segmented)
 
@@ -46,8 +66,8 @@ struct IslandPane: View {
                 Text("Circles")
             } footer: {
                 Text(settings.visibility == .stayWhileWorking
-                     ? "A circle stays beside the notch for as long as its agent works, and for ten minutes after it finishes. Drag a circle to move it to the other side of the notch, or to reorder it."
-                     : "A circle pops out with news, then slides back into the notch. Questions, plans, and errors stay out until they are handled. Point at the notch to bring every circle back out. Drag a circle to move it to the other side.")
+                     ? "A circle stays beside the \(island) for as long as its agent works, and for ten minutes after it finishes. Drag a circle to move it to the other side of the \(island), or to reorder it."
+                     : "A circle pops out with news, then slides back into the \(island). Questions, plans, and errors stay out until they are handled. Point at the \(island) to bring every circle back out. Drag a circle to move it to the other side.")
             }
 
             Section {
@@ -58,7 +78,8 @@ struct IslandPane: View {
             } header: {
                 Text("Usage Meters")
             } footer: {
-                Text(settings.meterStyle == .rings
+                Text(!isAtTop ? "At a side of the screen, the island always shows three small rings: 5 hours, 1 week, and context. Click one to open it into bars with more detail."
+                     : settings.meterStyle == .rings
                      ? "While a card is open, the notch shows three small rings: 5 hours, 1 week, and context. Click one to unroll it into a bar with more detail."
                      : "While a card is open, the notch shows three bars with their figures: 5 hours, 1 week, and context. Click one for more detail.")
             }
@@ -90,6 +111,7 @@ struct IslandPane: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             isAllowed = ChatPaster.isAllowed
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in screens = IslandScreen.all }
     }
 }
 

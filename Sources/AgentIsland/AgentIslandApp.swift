@@ -159,6 +159,9 @@ struct IslandMenu: View {
         Picker("Circles", selection: $settings.visibility) {
             ForEach(IslandSettings.Visibility.allCases) { Text($0.label) }
         }
+        Picker("Island", selection: $settings.dock.edge) {
+            ForEach(IslandEdge.allCases) { Text($0.title) }
+        }
         Picker("Codex Pet", selection: $settings.codexPetID) {
             ForEach(PetStore.shared.ids, id: \.self) { Text(PetStore.name(for: $0)) }
         }

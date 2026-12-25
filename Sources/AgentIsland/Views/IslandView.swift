@@ -13,7 +13,10 @@ struct IslandContent: View, @MainActor Equatable {
     var body: some View {
         ZStack(alignment: .topLeading) {
             LiquidLayer(shape: shape).equatable()
-            if let meters, meters.clarity > 0, let session = model.sessionOnCard(meters.id) {
+            if let meters, model.geometry.isVertical {
+                SideMeters(model: model, meters: meters)
+                    .offset(x: meters.visible.minX, y: meters.visible.minY)
+            } else if let meters, meters.clarity > 0, let session = model.sessionOnCard(meters.id) {
                 NotchMeters(model: model, session: session, style: meters.style, width: meters.full.width, unfolded: meters.unfolded)
                     .frame(width: meters.full.width, height: meters.full.height, alignment: .top)
                     .frame(height: meters.visible.height, alignment: .top)
@@ -29,7 +32,7 @@ struct IslandContent: View, @MainActor Equatable {
                     ForEach(card.faces) { face in
                         if let session = model.sessionOnCard(face.id) {
                             ExpandedCard(model: model, session: session, details: card.details)
-                                .offset(x: face.shift)
+                                .offset(face.shift)
                                 .blur(radius: 6 * (1 - face.clarity))
                                 .opacity(face.clarity)
                                 .allowsHitTesting(face.id == card.id && card.openness > 0.9)
@@ -56,6 +59,8 @@ struct IslandContent: View, @MainActor Equatable {
 /// pointer leaves the circle it started on.
 final class IslandView: NSView {
     private let model: IslandModel
+    /// As large as the window gets, with everything where it will be then.
+    private let stage = Stage()
     private let hosting: FirstClickHostingView
     private let circles = CirclesView()
     private var drawings: [String: CircleDrawing] = [:]
@@ -73,14 +78,28 @@ final class IslandView: NSView {
         super.init(frame: .zero)
         for view in [hosting, circles] as [NSView] {
             view.autoresizingMask = [.width, .height]
-            addSubview(view)
+            stage.addSubview(view)
         }
+        addSubview(stage)
         model.onChange = { [weak self] in self?.setNeedsFrame() }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+
+    /// The window grows away from its edge of the screen. From the right one that is to the
+    /// left, and nothing in it may move.
+    private func placeStage() {
+        let width = model.geometry.edge == .right ? model.geometry.panelFrame.width : bounds.width
+        let place = CGRect(x: bounds.width - width, y: 0, width: width, height: bounds.height)
+        if stage.frame != place { stage.frame = place }
+    }
+
+    override func layout() {
+        super.layout()
+        placeStage()
+    }
 
     // MARK: - Drawing
 
@@ -116,6 +135,7 @@ final class IslandView: NSView {
 
     /// Draws the island as it is at one moment.
     func draw(at now: Date, scale: CGFloat) {
+        placeStage()
         let layouts = IslandLayout.circles(of: model, at: now)
         let card = CardFrame(of: model, circles: layouts, at: now)
         let meters = MetersFrame(of: model, card: card, at: now)
@@ -165,20 +185,25 @@ final class IslandView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         // A press on a circle is ours before any of SwiftUI's own views can have it.
-        model.circle(at: convert(point, from: superview)) != nil ? self : hosting.hitTest(convert(point, from: superview))
+        let point = stage.convert(point, from: superview)
+        return model.circle(at: point) != nil ? self : hosting.hitTest(point)
     }
 
     override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
+        let point = stage.convert(event.locationInWindow, from: nil)
         if let id = model.circle(at: point) { model.pressBegan(on: id, at: point) }
     }
 
-    override func mouseDragged(with event: NSEvent) { model.pressMoved(to: convert(event.locationInWindow, from: nil)) }
-    override func mouseUp(with event: NSEvent) { model.pressEnded(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseDragged(with event: NSEvent) { model.pressMoved(to: stage.convert(event.locationInWindow, from: nil)) }
+    override func mouseUp(with event: NSEvent) { model.pressEnded(at: stage.convert(event.locationInWindow, from: nil)) }
 
     /// The card's buttons and field work on the first click, without the app in front.
     private final class FirstClickHostingView: NSHostingView<IslandContent> {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    private final class Stage: NSView {
+        override var isFlipped: Bool { true }
     }
 
     /// Holds the circles' layers, and lets every click through.
