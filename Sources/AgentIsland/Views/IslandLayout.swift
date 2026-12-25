@@ -182,9 +182,9 @@ struct MetersFrame: Equatable {
         unfolded = model.meterOpenness.map { max(0, $0.value(at: now)) }
         isIsland = model.geometry.isVertical || model.flight != nil
         if let flight = FlightFrame(of: model, at: now) {
-            // The rings are there as soon as it stands on end.
+            // The rings are there as soon as it stands on end, and not for being tall alone.
             (id, style, full, visible, clarity) = (model.islandSession.id, .bars, flight.rect, flight.rect, 0)
-            ringClarity = smoothstep(flight.rect.height, from: 45, to: 78)
+            ringClarity = smoothstep(flight.rect.height, from: 45, to: 78) * (1 - smoothstep(flight.rect.width, from: 60, to: 110))
             return
         }
         if model.geometry.isVertical {

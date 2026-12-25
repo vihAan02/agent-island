@@ -217,6 +217,7 @@ struct FlightTests {
                 let circles = IslandLayout.circles(of: model, at: at(time)), card = CardFrame(of: model, circles: circles, at: at(time)), origin = model.geometry.origin
                 let meters = MetersFrame(of: model, card: card, at: at(time))
                 var island = model.geometry.islandRect
+                if let meters, meters.isIsland { #expect(meters.ringClarity == 0 || meters.visible.width < 110, "the rings of a side island, in one that lies down") }
                 if let meters { island = meters.isIsland ? meters.visible : island.union(meters.visible) }
                 return (card?.visible.offsetBy(dx: origin.x, dy: origin.y), island.offsetBy(dx: origin.x, dy: origin.y))
             }
