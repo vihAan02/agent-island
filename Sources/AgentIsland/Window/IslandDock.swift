@@ -53,6 +53,9 @@ struct IslandScreen: Equatable {
         (self.id, self.frame, self.visibleFrame, self.notch, self.isBuiltIn) = (id, frame, visibleFrame, notch, isBuiltIn)
     }
 
+    /// On the whole desktop, with y growing downward.
+    var desktopFrame: CGRect { CGRect(x: frame.minX, y: -frame.maxY, width: frame.width, height: frame.height) }
+
     /// Every display, the main one first.
     @MainActor
     static var all: [IslandScreen] {

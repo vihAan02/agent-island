@@ -69,6 +69,12 @@ struct SpringMotion: Equatable, Sendable {
         self = SpringMotion(from: to + displacement, to: target, velocity: speed, start: date, tuning: tuning)
     }
 
+    /// The same motion, measured from somewhere else.
+    mutating func shift(by distance: Double) {
+        from += distance
+        to += distance
+    }
+
     /// Lets go of something held at `value` and moving at `velocity`, towards `target`.
     mutating func release(from value: Double, velocity: Double, to target: Double, at date: Date, tuning: Tuning = .emerge) {
         self = SpringMotion(from: value, to: target, velocity: velocity, start: date, tuning: tuning)

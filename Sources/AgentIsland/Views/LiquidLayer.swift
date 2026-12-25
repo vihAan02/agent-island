@@ -34,17 +34,18 @@ struct LiquidShape: Equatable {
 
     init() {}
 
-    init(geometry: NotchGeometry, circles layouts: [CircleLayout], card: CardFrame?, meters: MetersFrame? = nil) {
+    init(geometry: NotchGeometry, circles layouts: [CircleLayout], card: CardFrame?, meters: MetersFrame? = nil, flight: FlightFrame? = nil) {
         let layouts = layouts.filter { $0.progress > 0.01 }
         circles = layouts.map { Self.round($0.rect) }
         self.card = card.map { Body(rect: Self.round($0.visible), cornerRadius: $0.cornerRadius) }
         // At a side the island itself grows. At the top, the meters hang from it.
-        let island = geometry.isVertical ? Self.round(meters?.visible ?? geometry.islandRect) : geometry.islandRect
-        if geometry.isVertical {
+        let isAlone = geometry.isVertical || flight != nil
+        let island = isAlone ? Self.round(flight?.rect ?? meters?.visible ?? geometry.islandRect) : geometry.islandRect
+        if isAlone {
             notch = NotchGeometry.pill(island)
             let bodies = circles + [self.card?.rect].compactMap(\.self)
             // Never past the window, which would push everything in it aside.
-            frame = bodies.reduce(island) { $0.union($1) }.insetBy(dx: -12, dy: -12).integral
+            frame = bodies.reduce(island) { $0.union($1) }.insetBy(dx: flight == nil ? -12 : -30, dy: flight == nil ? -12 : -30).integral
                 .intersection(CGRect(origin: .zero, size: geometry.panelFrame.size))
         } else {
             notch = geometry.outline(hanging: ((meters?.visible.height ?? 0) * 4).rounded() / 4)
@@ -53,10 +54,11 @@ struct LiquidShape: Equatable {
             frame = CGRect(x: 0, y: 0, width: geometry.panelFrame.width, height: height)
         }
         var wall = notch
-        if geometry.form != .pill {
-            // The bezel above the screen is as black as the notch, and flows with it.
-            let top = geometry.islandRect.insetBy(dx: -6, dy: 0)
-            wall.addRect(CGRect(x: top.minX, y: -30, width: top.width, height: 30))
+        if let real = flight?.notch {
+            // It pulls out of the notch like a circle does, and runs back into it.
+            join(notch, island, Self.wall(real.outline(), real), real.islandRect, 1)
+        } else if geometry.form != .pill, flight == nil {
+            wall = Self.wall(notch, geometry)
         }
         for (index, circle) in layouts.enumerated() {
             let rect = circles[index], disc = Path(ellipseIn: rect)
@@ -67,6 +69,14 @@ struct LiquidShape: Equatable {
             if let card, card.id == circle.id, let body = self.card { join(disc, rect, body.path, body.rect, card.fluidity) }
         }
         if let card, let meters, let body = self.card { join(body.path, body.rect, wall, meters.visible, card.crossing) }
+    }
+
+    /// The bezel above the screen is as black as the notch, and flows with it.
+    private static func wall(_ notch: Path, _ geometry: NotchGeometry) -> Path {
+        let top = geometry.islandRect.insetBy(dx: -6, dy: 0)
+        var wall = notch
+        wall.addRect(CGRect(x: top.minX, y: -30, width: top.width, height: 30))
+        return wall
     }
 
     /// Adds a neck between two bodies, if they flow and are near enough. It is only drawn

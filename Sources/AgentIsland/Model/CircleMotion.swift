@@ -57,6 +57,12 @@ struct CircleMotion: Equatable, Sendable {
         }
     }
 
+    /// The same place on the screen, in a window that is somewhere else.
+    mutating func shift(dx: Double, dy: Double) {
+        x.shift(by: dx)
+        y.shift(by: dy)
+    }
+
     /// Thrown from where it was let go, at the speed it had.
     mutating func land(at place: CGPoint, from point: CGPoint, velocity: CGVector, at date: Date) {
         x.release(from: point.x, velocity: velocity.dx, to: place.x, at: date)

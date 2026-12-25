@@ -47,7 +47,7 @@ extension IslandModel {
     /// Whether the island should take a click at a point, rather than the menu bar or
     /// whatever else is underneath. A drag holds on to the pointer wherever it goes.
     func takesClicks(at point: CGPoint) -> Bool {
-        press?.center != nil || circle(at: point) != nil || isOnCard(point)
+        press?.center != nil || circle(at: point) != nil || isOnCard(point) || isOnIsland(point)
     }
 
     // MARK: - Hovering
@@ -58,7 +58,7 @@ extension IslandModel {
     /// long as the pointer is there.
     func setPointer(_ point: CGPoint?) {
         // A drag owns the pointer until it lets go.
-        guard press?.center == nil else { return }
+        guard press?.center == nil, flight == nil else { return }
         let hovered = point.flatMap(circle(at:))
         let peeking = point.map { hovered != nil || isOnCard($0) || isAtIsland($0) } ?? false
         guard hovered != hoveredID || peeking != isPeeking else { return }
@@ -88,6 +88,7 @@ extension IslandModel {
         guard let bubble = bubbles.first(where: { $0.id == id }) else { return }
         let center = bubble.motion.place(at: now)
         press = Press(id: id, start: point, grab: CGVector(dx: center.x - point.x, dy: center.y - point.y), samples: [(now, point)])
+        onChange()
     }
 
     /// The pointer moved while down. Past a few points, the circle comes with it and the
@@ -124,7 +125,7 @@ extension IslandModel {
         guard press.center != nil else { return expand(expandedID == press.id ? nil : press.id, now: now) }
 
         let center = dragCenter(point, press)
-        let velocity = releaseVelocity(press.samples)
+        let velocity = releaseVelocity(press.samples, share: geometry.turned(CGPoint(x: 0.6, y: 0.3)))
         // A flick carries on a little way, the way a thrown thing would.
         if let landed = arrangementForDrop(of: press.id, at: geometry.turned(CGPoint(x: center.x + velocity.dx * 0.15, y: center.y + velocity.dy * 0.15)).x) { arrangement = landed }
         rebuild(now: now)
@@ -159,12 +160,11 @@ extension IslandModel {
     /// Pointer speed over the last few samples, in points per second. Most of the throw
     /// carries over, not all of it: the Dynamic Island is restrained. Across the strip it only
     /// nudges, since that is shallow.
-    private func releaseVelocity(_ samples: [(time: Date, point: CGPoint)]) -> CGVector {
+    func releaseVelocity(_ samples: [(time: Date, point: CGPoint)], share: CGPoint) -> CGVector {
         guard let first = samples.first, let last = samples.last else { return .zero }
         let time = last.time.timeIntervalSince(first.time)
         guard time > 0.008 else { return .zero }
         func speed(_ distance: CGFloat) -> CGFloat { min(max(distance / time, -2500), 2500) }
-        let share = geometry.turned(CGPoint(x: 0.6, y: 0.3))
         return CGVector(dx: speed(last.point.x - first.point.x) * share.x, dy: speed(last.point.y - first.point.y) * share.y)
     }
 }

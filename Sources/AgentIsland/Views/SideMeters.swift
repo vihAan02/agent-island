@@ -15,6 +15,11 @@ struct SideMeters: View {
     /// The open island, which always has one meter saying more.
     nonisolated static let openSize = CGSize(width: 185, height: MeterBars.height + MeterDetails.height + 2 * margin)
 
+    /// The one a click this far down the island is on.
+    nonisolated static func meter(at y: CGFloat) -> Meter {
+        Meter(rawValue: min(max(Int((y - inset + gap / 2) / (ring + gap)), 0), Meter.allCases.count - 1))!
+    }
+
     var body: some View {
         // The time left runs down while nothing else changes.
         TimelineView(.periodic(from: .now, by: 20)) { timeline in

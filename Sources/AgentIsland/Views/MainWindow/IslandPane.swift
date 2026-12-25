@@ -26,7 +26,7 @@ struct IslandPane: View {
             } header: {
                 Text("Position")
             } footer: {
-                Text("On this Mac's own display, the top is the notch. On any other display the island floats just clear of the edge. At a side it stands on end, as narrow as one circle, and shows your usage as three rings.")
+                Text("Or drag the island itself to another edge, or to another display. On this Mac's own display, the top is the notch. On any other display the island floats just clear of the edge. At a side it stands on end, as narrow as one circle, and shows your usage as three rings.")
             }
 
             Section {
