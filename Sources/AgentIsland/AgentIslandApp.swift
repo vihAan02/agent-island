@@ -23,11 +23,15 @@ final class AppEnvironment {
 
     let hooks = HookManager()
     let powerHelper = PowerHelper()
-    let model = IslandModel(settings: IslandSettings())
+    let model: IslandModel
+    let hotKeys: HotKeys
 
     private init() {
+        let model = IslandModel(settings: IslandSettings())
+        self.model = model
+        hotKeys = HotKeys { model.press($0) }
         // What is held already is held with the lid closed too, from then on.
-        powerHelper.onChange = { [model] in model.rebuild() }
+        powerHelper.onChange = { model.rebuild() }
     }
 }
 
@@ -65,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !isDemo {
             AppEnvironment.shared.hooks.updateInstalledHooks()
             model.start()
+            AppEnvironment.shared.hotKeys.set(model.settings.hotKeys)
             openWindowAtLaunchIfWanted()
         }
         DistributedNotificationCenter.default().addObserver(forName: Self.openWindow, object: nil, queue: .main) { _ in

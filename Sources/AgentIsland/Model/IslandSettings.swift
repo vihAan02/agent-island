@@ -55,6 +55,12 @@ final class IslandSettings {
     var awakeMoveEvery: TimeInterval { didSet { save(awakeMoveEvery, "awakeMoveEvery") } }
     /// Drives to keep from sleeping, by id, with their names.
     var awakeDrives: [String: String] { didSet { save(awakeDrives, "awakeDrives") } }
+    /// Say so when the Mac starts to be kept awake, and when that ends. No sound is empty.
+    var awakeNotifies: Bool { didSet { save(awakeNotifies, "awakeNotifies") } }
+    var awakeStartSound: String { didSet { save(awakeStartSound, "awakeStartSound") } }
+    var awakeEndSound: String { didSet { save(awakeEndSound, "awakeEndSound") } }
+    /// By `HotKeys.Action`.
+    var hotKeys: [String: HotKey] { didSet { if let data = try? JSONEncoder().encode(hotKeys) { save(data, "hotKeys") } } }
     /// Run when the Mac starts to be kept awake, and when that ends. Empty for none.
     var awakeStartScript: String { didSet { save(awakeStartScript, "awakeStartScript") } }
     var awakeEndScript: String { didSet { save(awakeEndScript, "awakeEndScript") } }
@@ -90,6 +96,10 @@ final class IslandSettings {
         awakeLockAfter = defaults.object(forKey: "awakeLockAfter") as? Double ?? 0
         awakeMoveEvery = defaults.object(forKey: "awakeMoveEvery") as? Double ?? 0
         awakeDrives = defaults.dictionary(forKey: "awakeDrives") as? [String: String] ?? [:]
+        awakeNotifies = defaults.object(forKey: "awakeNotifies") as? Bool ?? false
+        awakeStartSound = defaults.string(forKey: "awakeStartSound") ?? ""
+        awakeEndSound = defaults.string(forKey: "awakeEndSound") ?? ""
+        hotKeys = defaults.data(forKey: "hotKeys").flatMap { try? JSONDecoder().decode([String: HotKey].self, from: $0) } ?? [:]
         awakeStartScript = defaults.string(forKey: "awakeStartScript") ?? ""
         awakeEndScript = defaults.string(forKey: "awakeEndScript") ?? ""
         awakeAtLaunch = defaults.string(forKey: "awakeAtLaunch").flatMap(LaunchTimer.init) ?? .off

@@ -21,7 +21,6 @@ final class AwakeController {
     private(set) var timeLeft: String?
 
     @ObservationIgnored private var wakeSet: Date?
-    @ObservationIgnored private var scripts: (start: String?, end: String?)
     @ObservationIgnored private var sleepTimeout: Task<Void, Never>?
     @ObservationIgnored private var onChange: @MainActor @Sendable () -> Void = {}
     @ObservationIgnored private var hold: PowerHold?
@@ -103,13 +102,19 @@ final class AwakeController {
     /// The app is about to quit, and could not take over from a scheduled wake.
     func stop() {
         hold?.cancelWake()
-        if verdict.isHolding { runScript(isAwake: false, why: "Agent Island quit") }
+        if verdict.isHolding { onTurn?(AwakeTurn(isAwake: false, why: "Agent Island quit")) }
     }
 
-    /// The user's own scripts, for when the Mac starts to be kept awake and when that ends.
-    private func runScript(isAwake: Bool, why: String) {
-        guard hold != nil, let path = isAwake ? scripts.start : scripts.end, !path.isEmpty else { return }
-        ScriptRunner.start(path, environment: ["AGENT_ISLAND_AWAKE": isAwake ? "on" : "off", "AGENT_ISLAND_WHY": why])
+    /// Called when the Mac starts to be kept awake, and when that ends.
+    @ObservationIgnored var onTurn: ((AwakeTurn) -> Void)?
+    /// Whether what is keeping it awake wants that said.
+    @ObservationIgnored private var wantsNotice = false
+
+    /// Any one of them wanting it is enough.
+    func wantsNotice(_ settings: IslandSettings) -> Bool {
+        sessions.filter { verdict.holding.contains($0.id) }.contains { session in
+            triggers.all.first { $0.id == session.trigger }?.notifies ?? settings.awakeNotifies
+        }
     }
 
     // MARK: - Switching
@@ -203,6 +208,7 @@ final class AwakeController {
         }
         let new = settings.awakePolicy.verdict(on: current, power: power,
                                                wasPaused: verdict.pause, wakeSet: PowerHelper.isInstalled ? wakeSet : nil, now: now, progress: reducer.progress)
+        let last = current
         current.removeAll { new.finished.contains($0.id) }
         if current != sessions {
             sessions = current
@@ -210,8 +216,12 @@ final class AwakeController {
         }
         let wasHolding = verdict.isHolding
         if new != verdict { verdict = new }
-        scripts = (settings.awakeStartScript, settings.awakeEndScript)
-        if new.isHolding != wasHolding { runScript(isAwake: new.isHolding, why: summary) }
+        if new.isHolding {
+            wantsNotice = wantsNotice(settings)
+            if !wasHolding { onTurn?(AwakeTurn(isAwake: true, why: summary, wantsNotice: wantsNotice)) }
+        } else if wasHolding {
+            onTurn?(AwakeTurn(isAwake: false, why: AwakeTurn.ending(last, new), wantsNotice: wantsNotice))
+        }
         let isHeld = new.isHolding && !isSentToSleep, display = display(settings)
         let isDark = settings.awakeDarkensLid && lidWatch?.isDark == true
         hold?.set(isHeld ? PowerHold.Want(reason: "Agent Island: awake \(words(for: new.holding))",

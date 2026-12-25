@@ -85,6 +85,8 @@ struct AwakePolicy: Equatable, Sendable {
         var resting: Set<AwakeSession.ID> = []
         /// Over, and to be switched off.
         var finished: Set<AwakeSession.ID> = []
+        /// Those of them that never said so, and were only silent for too long.
+        var silent: Set<AwakeSession.ID> = []
         var pause: Pause?
         /// When the Mac has to be awake again, if it sleeps through a usage limit.
         var wakeAt: Date?
@@ -174,6 +176,7 @@ struct AwakePolicy: Equatable, Sendable {
                 switch progress.stage {
                 case .working:
                     end = progress.lastHeard.map { $0 + Self.silencePatience } ?? .distantFuture
+                    if now >= end { verdict.silent.insert(session.id) }
                 case .over:
                     end = finish(of: session, progress, now: now, calendar: calendar)
                 case .needsUser:

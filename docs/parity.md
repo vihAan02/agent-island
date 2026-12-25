@@ -115,7 +115,7 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 |---|---|
 | "All of" and "Any of" groups, one inside another | Tested |
 | Display and screen saver chosen for each trigger | Tested for the display. The screen saver is built |
-| A notification chosen for each trigger | Missing. It comes with notifications, in group k |
+| A notification chosen for each trigger | Tested |
 | Pause every trigger | Tested |
 | A delay before one ended by hand can start again | Tested |
 
@@ -140,8 +140,14 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Lock the screen | Built. When it does so is tested, and locking itself is not |
 | Move the mouse | Built. Needs permission under Accessibility |
 
-## Still to come
+## k. The app itself
 
-| Group | Status |
+| Feature | Status |
 |---|---|
-| k. App: hot keys, notifications, sounds, icon, statistics, logs | Missing. Opening at login is built |
+| Notifications at the start and end, saying why | Built. When one is due, and its words, are tested |
+| Sounds at the start and end | Built |
+| Keys that work in every app | Tested, up to macOS taking them and what each does. A real key press is not |
+| Opening at login | Built |
+| What else keeps this Mac awake | Tested |
+| A history, and statistics | Missing |
+| Choosing the menu bar icon | Missing |

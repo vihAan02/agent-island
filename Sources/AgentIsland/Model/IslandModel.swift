@@ -128,6 +128,7 @@ final class IslandModel {
             self?.syncWatchers()
             self?.rebuild()
         }
+        awake.onTurn = { [weak self] in self?.tell($0) }
         awake.start(settings: settings) { [weak self] in self?.rebuild() }
         syncWatchers()
         rebuild()

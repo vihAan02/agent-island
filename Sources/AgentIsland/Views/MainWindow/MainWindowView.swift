@@ -24,6 +24,7 @@ struct MainWindowView: View {
             case .awake: AwakePane(model: model, settings: model.settings, helper: powerHelper)
             case .triggers: TriggersPane(model: model)
             case .hooks: HooksPane(hooks: hooks)
+            case .general: GeneralPane(settings: model.settings, hotKeys: AppEnvironment.shared.hotKeys)
             }
         }
     }
