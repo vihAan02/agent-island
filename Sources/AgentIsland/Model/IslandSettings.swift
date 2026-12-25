@@ -39,6 +39,7 @@ final class IslandSettings {
     /// The charge, in percent, at which the Mac may sleep whatever else is going on.
     var awakeBatteryFloor: Int { didSet { save(awakeBatteryFloor, "awakeBatteryFloor") } }
     var awakeStopsInLowPower: Bool { didSet { save(awakeStopsInLowPower, "awakeStopsInLowPower") } }
+    var awakeHeatLimit: Heat { didSet { save(awakeHeatLimit.rawValue, "awakeHeatLimit") } }
     /// Start the screen saver after this long, on a display that is kept on. 0 for never.
     var awakeSaverAfter: TimeInterval { didSet { save(awakeSaverAfter, "awakeSaverAfter") } }
     /// The apps it leaves alone, by bundle id, with their names.
@@ -66,6 +67,7 @@ final class IslandSettings {
         awakeWithDisplayOn = defaults.object(forKey: "awakeWithDisplayOn") as? Bool ?? false
         awakeBatteryFloor = defaults.object(forKey: "awakeBatteryFloor") as? Int ?? 15
         awakeStopsInLowPower = defaults.object(forKey: "awakeStopsInLowPower") as? Bool ?? false
+        awakeHeatLimit = (defaults.object(forKey: "awakeHeatLimit") as? Int).flatMap(Heat.init) ?? .hot
         awakeSaverAfter = defaults.object(forKey: "awakeSaverAfter") as? Double ?? 0
         awakeSaverExceptions = defaults.dictionary(forKey: "awakeSaverExceptions") as? [String: String] ?? [:]
         awakeDarkensLid = defaults.object(forKey: "awakeDarkensLid") as? Bool ?? true
@@ -83,7 +85,7 @@ final class IslandSettings {
 
     var awakePolicy: AwakePolicy {
         AwakePolicy(whenNeeded: awakeWhenNeeded, neededWait: awakeWait, batteryFloor: awakeBatteryFloor, stopsInLowPowerMode: awakeStopsInLowPower,
-                    sleepsAtLimit: awakeSleepsAtLimit)
+                    heatLimit: awakeHeatLimit, sleepsAtLimit: awakeSleepsAtLimit)
     }
 
     private func save(_ value: Any, _ key: String) {

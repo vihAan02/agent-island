@@ -40,7 +40,7 @@ final class PowerLimits {
 
     private static func read() -> PowerReading {
         let process = ProcessInfo.processInfo
-        var reading = PowerReading(isHot: [.serious, .critical].contains(process.thermalState), lowPowerMode: process.isLowPowerModeEnabled)
+        var reading = PowerReading(heat: Heat(rawValue: process.thermalState.rawValue) ?? .normal, lowPowerMode: process.isLowPowerModeEnabled)
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else { return reading }
         reading.onBattery = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPMBatteryPowerKey
         for source in IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] ?? [] {

@@ -542,8 +542,19 @@ struct AwakePolicyTests {
     func heat() {
         let run = Run()
         run.at(0, .userPromptSubmit)
-        run.power.isHot = true
+        run.power.heat = .hot
         #expect(!run.holds(1))
+        run.power.heat = .warm
+        #expect(run.holds(1))
+        for limit in Heat.allCases.dropFirst() {
+            run.policy.heatLimit = limit
+            for heat in Heat.allCases {
+                run.power.heat = heat
+                #expect(run.holds(1) == (heat < limit), "\(heat), told to stop at \(limit)")
+            }
+        }
+        // The same four steps as macOS, in the same order.
+        #expect([.nominal, .fair, .serious, .critical].map(\ProcessInfo.ThermalState.rawValue) == Heat.allCases.map(\.rawValue))
         run.power = PowerReading(lowPowerMode: true)
         #expect(run.holds(1))
         run.policy.stopsInLowPowerMode = true
