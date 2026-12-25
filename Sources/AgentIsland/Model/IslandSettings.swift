@@ -25,7 +25,9 @@ final class IslandSettings {
     /// How long a circle waits before tucking back, in "pop, then tuck" mode.
     var tuckAfter: TimeInterval { didSet { save(tuckAfter, "tuckAfter") } }
     var codexPetID: String { didSet { save(codexPetID, "codexPetID") } }
-    /// Which side of the notch new circles appear on. Any circle can be dragged across.
+    /// Which edge of which display the island sits at.
+    var dock: IslandDock { didSet { if let data = try? JSONEncoder().encode(dock) { save(data, "dock") } } }
+    /// Which side of the notch new circles appear on. Left is above an island at a side. Any circle can be dragged across.
     var newCircleSide: IslandSide { didSet { save(newCircleSide.rawValue, "newCircleSide") } }
     /// A message typed on a card is pasted into its chat in the Claude app, then sent
     /// with Return. Off, it is only pasted, to send from there.
@@ -88,6 +90,7 @@ final class IslandSettings {
         tuckAfter = defaults.object(forKey: "tuckAfter") as? Double ?? 5
         codexPetID = defaults.string(forKey: "codexPetID") ?? PetCatalog.preferredPetID()
         newCircleSide = defaults.string(forKey: "newCircleSide").flatMap(IslandSide.init) ?? .left
+        dock = defaults.data(forKey: "dock").flatMap { try? JSONDecoder().decode(IslandDock.self, from: $0) } ?? IslandDock()
         pasteSends = defaults.object(forKey: "pasteSends") as? Bool ?? true
         meterStyle = defaults.string(forKey: "meterStyle").flatMap(MeterStyle.init) ?? .rings
         awakeWhenNeeded = defaults.string(forKey: "awakeWhenNeeded").flatMap(AwakePolicy.WhenNeeded.init) ?? .wait

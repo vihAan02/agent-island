@@ -29,13 +29,15 @@ extension IslandModel {
     /// The open card's frame, once it has dropped down as far as it is going.
     var cardRect: CGRect? {
         bubbles.first { $0.id == expandedID }.map {
-            IslandLayout.cardRect(side: $0.side == .right ? 1 : 0, geometry: geometry, details: detailsOpen ? 1 : 0)
+            IslandLayout.cardRect(side: cardSide(of: $0.id), geometry: geometry, details: detailsOpen ? 1 : 0)
         }
     }
 
-    /// What hangs from the notch while a card is open, the same way.
+    /// What hangs from the notch while a card is open, the same way. At a side of the screen,
+    /// the island itself.
     var metersRect: CGRect? {
-        expandedID == nil ? nil : IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: Meter.allCases.map { $0 == openMeter ? 1 : 0 })
+        if geometry.isVertical { return openMeter == nil ? geometry.islandRect : IslandLayout.openIsland(geometry) }
+        return expandedID == nil ? nil : IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: Meter.allCases.map { $0 == openMeter ? 1 : 0 })
     }
 
     private func isOnCard(_ point: CGPoint) -> Bool {
@@ -52,29 +54,31 @@ extension IslandModel {
 
     /// Called with the pointer's position, or nil when it is elsewhere.
     ///
-    /// Pointing anywhere at the notch peeks: every tucked circle slides back out for as
+    /// Pointing anywhere at the island peeks: every tucked circle slides back out for as
     /// long as the pointer is there.
     func setPointer(_ point: CGPoint?) {
         // A drag owns the pointer until it lets go.
         guard press?.center == nil else { return }
         let hovered = point.flatMap(circle(at:))
-        let peeking = point.map { hovered != nil || isOnCard($0) || isAtNotch($0) } ?? false
+        let peeking = point.map { hovered != nil || isOnCard($0) || isAtIsland($0) } ?? false
         guard hovered != hoveredID || peeking != isPeeking else { return }
         (hoveredID, isPeeking) = (hovered, peeking)
         rebuild()
     }
 
-    /// Pointing just beside the notch starts a peek. Once the circles are out, the zone
+    /// Pointing just beside the island starts a peek. Once the circles are out, the zone
     /// widens to cover all of them, so the pointer can travel out to the far ones
     /// without the island tucking them away underneath it.
-    private func isAtNotch(_ point: CGPoint) -> Bool {
-        let reach = geometry.circleDiameter
-        var (left, right) = (geometry.islandRect.minX - reach, geometry.islandRect.maxX + reach)
+    private func isAtIsland(_ point: CGPoint) -> Bool {
+        let reach = geometry.circleDiameter, strip = geometry.strip, point = geometry.turned(point)
+        var (left, right) = (strip.minX - reach, strip.maxX + reach)
         for bubble in bubbles where isPeeking && bubble.side != nil {
-            left = min(left, bubble.motion.restingPlace.x - reach)
-            right = max(right, bubble.motion.restingPlace.x + reach)
+            left = min(left, geometry.turned(bubble.motion.restingPlace).x - reach)
+            right = max(right, geometry.turned(bubble.motion.restingPlace).x + reach)
         }
-        return (left...right).contains(point.x) && (0...geometry.islandRect.maxY + 4).contains(point.y)
+        // All the way to the edge of the screen.
+        let across = geometry.edge == .right ? strip.minY - 4...geometry.panelFrame.width : 0...strip.maxY + 4
+        return (left...right).contains(point.x) && across.contains(point.y)
     }
 
     // MARK: - Pressing and dragging
@@ -100,7 +104,7 @@ extension IslandModel {
             return
         }
         let center = dragCenter(point, press)
-        let preview = arrangementForDrop(of: press.id, at: center.x)
+        let preview = arrangementForDrop(of: press.id, at: geometry.turned(center).x)
         let moves = preview != press.preview
         (press.center, press.preview) = (center, preview)
         self.press = press
@@ -122,7 +126,7 @@ extension IslandModel {
         let center = dragCenter(point, press)
         let velocity = releaseVelocity(press.samples)
         // A flick carries on a little way, the way a thrown thing would.
-        if let landed = arrangementForDrop(of: press.id, at: center.x + velocity.dx * 0.15) { arrangement = landed }
+        if let landed = arrangementForDrop(of: press.id, at: geometry.turned(CGPoint(x: center.x + velocity.dx * 0.15, y: center.y + velocity.dy * 0.15)).x) { arrangement = landed }
         rebuild(now: now)
         throwCircle(press.id, from: center, velocity: velocity, now: now)
         setPointer(point)
@@ -142,23 +146,25 @@ extension IslandModel {
     /// Where the dragged circle is drawn: under the pointer, held to the strip with some
     /// give at the edges, like rubber.
     private func dragCenter(_ point: CGPoint, _ press: Press) -> CGPoint {
+        let wanted = geometry.turned(CGPoint(x: point.x + press.grab.dx, y: point.y + press.grab.dy))
         let inset = geometry.circleDiameter / 2 + 2
-        let (low, high) = (inset, geometry.panelFrame.width - inset)
-        var x = point.x + press.grab.dx
+        let (low, high) = (inset, geometry.stripLength - inset)
+        var x = wanted.x
         if x < low { x = low - 10 * tanh((low - x) / 30) }
         if x > high { x = high + 10 * tanh((x - high) / 30) }
-        let rest = geometry.islandRect.midY
-        return CGPoint(x: x, y: rest + 9 * tanh((point.y + press.grab.dy - rest) / 28))
+        let rest = geometry.strip.midY
+        return geometry.turned(CGPoint(x: x, y: rest + 9 * tanh((wanted.y - rest) / 28)))
     }
 
     /// Pointer speed over the last few samples, in points per second. Most of the throw
-    /// carries over, not all of it: the Dynamic Island is restrained. Vertically it only
-    /// nudges, since the strip is shallow.
+    /// carries over, not all of it: the Dynamic Island is restrained. Across the strip it only
+    /// nudges, since that is shallow.
     private func releaseVelocity(_ samples: [(time: Date, point: CGPoint)]) -> CGVector {
         guard let first = samples.first, let last = samples.last else { return .zero }
         let time = last.time.timeIntervalSince(first.time)
         guard time > 0.008 else { return .zero }
         func speed(_ distance: CGFloat) -> CGFloat { min(max(distance / time, -2500), 2500) }
-        return CGVector(dx: speed(last.point.x - first.point.x) * 0.6, dy: speed(last.point.y - first.point.y) * 0.3)
+        let share = geometry.turned(CGPoint(x: 0.6, y: 0.3))
+        return CGVector(dx: speed(last.point.x - first.point.x) * share.x, dy: speed(last.point.y - first.point.y) * share.y)
     }
 }

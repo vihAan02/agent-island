@@ -78,10 +78,21 @@ final class IslandModel {
     var openMeter: Meter?
     @ObservationIgnored var meterOpenness = Meter.allCases.map { _ in SpringMotion(at: 0, now: .distantPast) }
     @ObservationIgnored var limitsCheckedAt = Date.distantPast
+    /// At a side of the screen, the island always shows the meters, and opens to say more:
+    /// from 0, the rings, to 1, all of it.
+    @ObservationIgnored var islandOpenness = SpringMotion(at: 0, now: .distantPast)
+    /// It is open, or still folding up.
+    @ObservationIgnored var isIslandOut = false
+    /// The circle whose card was opened last. The island goes on showing that agent.
+    var lastOpened: String?
 
     /// Where the notch is. The panel sets it, and sets it again when screens change.
     @ObservationIgnored var geometry = NotchGeometry.current() {
-        didSet { if geometry != oldValue { rebuild() } }
+        didSet {
+            guard geometry != oldValue else { return }
+            if geometry.edge != oldValue.edge { putAway() }
+            rebuild()
+        }
     }
     /// Which circles sit on which side, in order out from the notch.
     @ObservationIgnored var arrangement = IslandArrangement(capacity: NotchGeometry.maximumPerSide)
@@ -106,7 +117,11 @@ final class IslandModel {
 
     init(settings: IslandSettings) {
         self.settings = settings
+        geometry = .current(settings.dock)
     }
+
+    /// Puts the island where the settings want it, on whichever displays there are now.
+    func placeIsland() { geometry = .current(settings.dock) }
 
     // MARK: - Lifecycle
 
@@ -126,6 +141,7 @@ final class IslandModel {
         }
         settings.onChange = { [weak self] in
             self?.syncWatchers()
+            self?.placeIsland()
             self?.rebuild()
         }
         awake.onTurn = { [weak self] in self?.tell($0) }
@@ -212,7 +228,7 @@ final class IslandModel {
         bubbles = visible.map { session in
             let id = session.id, side = placement.side(of: id)
             let rank = side.map { placement.ids(on: $0).prefix { $0 != id }.filter(showing.contains).count } ?? 0
-            let place = geometry.slotCenter(side: side ?? .left, rank: rank)
+            let place = geometry.slotCenter(side: side ?? .left, rank: rank, room: islandRoom)
             var motion = motions[id] ?? CircleMotion(at: place, now: now)
             motion.move(to: place, at: now)
             motion.setOut(out.contains(id), at: now)
@@ -227,9 +243,9 @@ final class IslandModel {
             let side = cardSide(of: expandedID)
             if cardSide.to != side { cardSide.retarget(to: side, at: now, tuning: .cardOpen) }
             refreshDiff(for: expandedID, now: now)
-            // Only when it is really watching, and not in a test or a demo.
-            if claudeWatcher != nil, let session = reducer.session(id: expandedID) { refreshLimits(for: session, now: now) }
         }
+        // Only when it is really watching, and not in a test or a demo.
+        if claudeWatcher != nil, let (session, interval) = limitsWanted { refreshLimits(for: session, every: interval, now: now) }
         scheduleRebuild(now: now, awakeLook: awake.update(from: reducer, settings: settings, now: now))
         onChange()
     }
@@ -250,8 +266,8 @@ final class IslandModel {
            let readAt = diffsReadAt[session.cwd] {
             due.append(readAt.addingTimeInterval(Self.diffInterval))
         }
-        if claudeWatcher != nil, expandedID.flatMap(reducer.session)?.kind == .claude {
-            due.append(limitsCheckedAt.addingTimeInterval(Self.limitsInterval))
+        if claudeWatcher != nil, let (session, interval) = limitsWanted, session.kind == .claude {
+            due.append(limitsCheckedAt.addingTimeInterval(interval))
         }
         nextLook = due.compactMap(\.self).min()
         timer?.invalidate()
@@ -307,7 +323,8 @@ final class IslandModel {
     /// Opens a circle's card, or closes the open one. With a card already out, that card
     /// turns into the new circle's.
     func expand(_ id: String?, now: Date = Date()) {
-        guard id != expandedID else { return }
+        let didFold = foldIsland(now: now)
+        guard id != expandedID else { return didFold ? rebuild(now: now) : () }
         guard let id else {
             closeCard(now: now)
             // Its circle was only out for the card, and may have to go back in.
@@ -317,7 +334,7 @@ final class IslandModel {
         // Never under an open card, or one that a click in the settings has just closed: the
         // notch would jump from one size to the other.
         if expandedID == nil { meterStyle = settings.meterStyle }
-        expandedID = id
+        (expandedID, lastOpened) = (id, id)
         if let cardID, cardID != id {
             let turned = cardTurn.value(at: now)
             // Going back to the one it was just leaving picks up from there.
@@ -325,7 +342,7 @@ final class IslandModel {
             turningFrom = (cardID, isBack ? 1 : CardFrame.arrival(turned))
             cardTurn = SpringMotion(from: isBack ? 1 - turned : 0, to: 1, velocity: isBack ? -cardTurn.velocity(at: now) : 0,
                                     start: now, tuning: .cardOpen)
-            let places = [cardID, id].compactMap { id in bubbles.first { $0.id == id }?.motion.place(at: now).x }
+            let places = [cardID, id].compactMap { id in bubbles.first { $0.id == id }.map { geometry.turned($0.motion.place(at: now)).x } }
             let stray = cardStray.value(at: now) + (places.count == 2 ? places[0] - places[1] : 0)
             cardStray = SpringMotion(from: stray, to: 0, velocity: cardStray.velocity(at: now), start: now, tuning: .cardOpen)
         } else if !isOut {
@@ -359,20 +376,46 @@ final class IslandModel {
         onChange()
     }
 
-    private func cardSide(of id: String) -> Double { bubbles.first { $0.id == id }?.side == .right ? 1 : 0 }
+    /// Where the card of a circle goes, as `IslandLayout.cardRect` takes it.
+    func cardSide(of id: String) -> Double {
+        guard let bubble = bubbles.first(where: { $0.id == id }) else { return 0 }
+        return geometry.isVertical ? bubble.motion.restingPlace.y / geometry.panelFrame.height : bubble.side == .right ? 1 : 0
+    }
 
-    /// Lets the card go once it has folded back into its circle.
+    /// Whether the island takes more than the strip its circles are in.
+    var isAnythingOut: Bool { cardID != nil || isIslandOut }
+
+    /// Drops whatever is open at once, for an island that is somewhere else now.
+    private func putAway() {
+        (expandedID, cardID, turningFrom, openMeter, press) = (nil, nil, nil, nil, nil)
+        (detailsOpen, isIslandOut, hoveredID, isPeeking) = (false, false, nil, false)
+        cardOpenness = SpringMotion(at: 0, now: .distantPast)
+        islandOpenness = cardOpenness
+        meterOpenness = Meter.allCases.map { _ in cardOpenness }
+    }
+
+    /// Lets the card go once it has folded back into its circle, and an island at a side of
+    /// the screen once it is back to its rings.
     func putAwayClosedCard(at now: Date) {
+        if isIslandOut, openMeter == nil, islandOpenness.isSettled(at: now) {
+            isIslandOut = false
+            onChange()
+        }
         guard cardID != nil, expandedID == nil, cardOpenness.isSettled(at: now) else { return }
-        (cardID, turningFrom, openMeter) = (nil, nil, nil)
+        (cardID, turningFrom) = (nil, nil)
         cardTurn = SpringMotion(at: 1, now: now)
-        for index in meterOpenness.indices { meterOpenness[index] = SpringMotion(at: 0, now: now) }
+        // At a side, the meters have nothing to do with the card.
+        if !geometry.isVertical {
+            openMeter = nil
+            for index in meterOpenness.indices { meterOpenness[index] = SpringMotion(at: 0, now: now) }
+        }
         onChange()
     }
 
     /// Whether the card, or the notch above it, still has somewhere to go.
     func isCardMoving(at now: Date) -> Bool {
-        cardID != nil && ([cardOpenness, detailsOpenness, cardSide, cardTurn, cardStray] + meterOpenness).contains { !$0.isSettled(at: now) }
+        let card = cardID == nil ? [] : [cardOpenness, detailsOpenness, cardSide, cardTurn, cardStray]
+        return isAnythingOut && (card + [islandOpenness] + meterOpenness).contains { !$0.isSettled(at: now) }
     }
 
     /// The session a card is about, which can be one that is just leaving.

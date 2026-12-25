@@ -224,7 +224,7 @@ enum DevTools {
             let model = IslandModel(settings: IslandSettings())
             model.geometry = geometry
             let view = IslandView(model: model), window = NotchPanel()
-            window.setFrame(CGRect(x: -4000, y: 200, width: geometry.panelFrame.width, height: height), display: false)
+            window.setFrame(CGRect(x: -4000, y: 200, width: geometry.panelFrame.width, height: geometry.isVertical ? geometry.panelFrame.height : height), display: false)
             window.contentView = view
             view.link?.invalidate()
             window.orderFrontRegardless()
@@ -233,9 +233,12 @@ enum DevTools {
             change(model)
             view.draw(at: start.addingTimeInterval(delay), scale: window.backingScaleFactor)
             let notch = geometry.islandRect, scale = window.backingScaleFactor
+            if geometry.isVertical { return await photograph(window) }
             let left = notch.minX + min(0, sides.lowerBound), right = notch.maxX + max(0, sides.upperBound)
             return await photograph(window)?.cropping(to: CGRect(x: left * scale, y: 0, width: (right - left) * scale, height: height * scale))
         }
+        /// The part of a side's window next to the edge, which is the left one.
+        func cropped(_ image: CGImage?, to width: CGFloat = 60) -> CGImage? { image?.cropping(to: CGRect(x: 0, y: 120, width: width * 2, height: 760)) }
         func pair(_ claude: [AgentEvent], _ thread: [CodexEvent.Kind], effort: EffortTier = .high) -> [AgentEvent] {
             [hook("c", .userPromptSubmit) { $0.effort = effort }] + claude
                 + ([.turnContext(effort: effort, planMode: false), .taskStarted] + thread).map { codex("x", $0, at: start) }
@@ -381,6 +384,21 @@ enum DevTools {
         ])
         await write("pill-emerge", columns: 3, await each([0.08, 0.14, 0.2, 0.26, 0.34, 0.45, 0.6, 0.9, 1.6]) { ("\($0)s", await scene(after: $0, pair([], []))) })
         await write("pill-down", await each([0.06, 0.12, 0.18, 0.24, 0.35, 0.6]) { delay in
+            ("\(delay)s", await usage(after: 2 + delay) { $0.expand("claude:a", now: start.addingTimeInterval(2)) })
+        })
+        // On end, at both sides of the Mac's own display.
+        for edge in [IslandEdge.right, .left] {
+            geometry = NotchGeometry(IslandDock(edge: edge), on: IslandScreen(frame: CGRect(x: 0, y: 0, width: 1512, height: 982), visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 950), isBuiltIn: true))
+            await write("side-\(edge)", columns: 4, [
+                ("circles", await usage { _ in }), ("an island opened", await usage { $0.toggleMeter(.fiveHours, now: start) }),
+                ("a card", await usage { $0.expand("claude:a", now: start) }), ("a chat", await usage { $0.expand("codex:x", now: start); $0.setDetailsOpen(true, now: start) }),
+            ])
+        }
+        await write("side-emerge", columns: 9, await each([0.08, 0.14, 0.2, 0.26, 0.34, 0.45, 0.6, 0.9, 1.6]) { ("\($0)s", cropped(await scene(after: $0, pair([], [])))) })
+        await write("side-open", columns: 8, await each([0, 0.06, 0.12, 0.18, 0.24, 0.32, 0.45, 0.8]) { delay in
+            ("\(delay)s", cropped(await usage(after: 2 + delay) { $0.toggleMeter(.week, now: start.addingTimeInterval(2)) }, to: 210))
+        })
+        await write("side-card", columns: 4, await each([0.06, 0.12, 0.18, 0.24, 0.32, 0.45, 0.6, 0.8]) { delay in
             ("\(delay)s", await usage(after: 2 + delay) { $0.expand("claude:a", now: start.addingTimeInterval(2)) })
         })
         geometry = notched

@@ -53,7 +53,7 @@ struct MeterRings: View {
     }
 }
 
-private struct MeterRing: View {
+struct MeterRing: View {
     /// It takes clicks this far around itself.
     static let reach: CGFloat = 4
 
@@ -73,7 +73,7 @@ private struct MeterRing: View {
                     line.trim(from: 0, to: share).stroke(reading.color.opacity(0.9), style: stroke)
                 }
                 Text(meter.letter)
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .font(.system(size: size.height * 0.44, weight: .bold, design: .rounded))
                     .foregroundStyle(.white.opacity(reading.share == nil ? 0.4 : 0.95))
                     .frame(width: size.height, height: size.height)
                     .opacity(1 - smoothstep(unrolled, from: 0, to: 0.15))

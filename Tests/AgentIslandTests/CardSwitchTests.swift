@@ -50,9 +50,9 @@ struct CardSwitchTests {
         }
         #expect(try card(model, at: 6).faces.map(\.id) == ["claude:a"], "it starts out as the old one")
         let halfway = try card(model, at: 6.12).faces
-        #expect(halfway.count == 2 && halfway[0].shift * halfway[1].shift < 0, "one slides out as the other slides in")
+        #expect(halfway.count == 2 && halfway[0].shift.width * halfway[1].shift.width < 0, "one slides out as the other slides in")
         let after = try card(model, at: 8)
-        #expect(after.faces == [.init(id: "claude:b", clarity: 1, shift: 0)])
+        #expect(after.faces == [.init(id: "claude:b", clarity: 1, shift: .zero)])
         #expect(!model.isCardMoving(at: at(8)))
     }
 

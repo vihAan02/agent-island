@@ -1,44 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// A display, and what the island needs to know about it.
-struct IslandScreen: Equatable {
-    var frame: CGRect
-    /// What the menu bar and the Dock leave free.
-    var visibleFrame: CGRect
-    /// Its notch, from the left edge of the screen.
-    var notch: CGRect?
-    /// The Mac's own display, rather than one that was plugged in.
-    var isBuiltIn: Bool
-
-    @MainActor
-    init(_ screen: NSScreen) {
-        frame = screen.frame
-        visibleFrame = screen.visibleFrame
-        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
-        isBuiltIn = number.map { CGDisplayIsBuiltin($0) != 0 } ?? false
-        if screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
-            notch = CGRect(x: left.width, y: 0, width: screen.frame.width - left.width - right.width, height: screen.safeAreaInsets.top)
-        }
-    }
-
-    init(frame: CGRect, visibleFrame: CGRect, notch: CGRect? = nil, isBuiltIn: Bool) {
-        (self.frame, self.visibleFrame, self.notch, self.isBuiltIn) = (frame, visibleFrame, notch, isBuiltIn)
-    }
-
-    /// The one with a notch, or else the main one.
-    @MainActor
-    static var preferred: IslandScreen {
-        let screens = NSScreen.screens.map(IslandScreen.init)
-        return screens.first { $0.notch != nil } ?? NSScreen.main.map(IslandScreen.init) ?? screens.first
-            ?? IslandScreen(frame: CGRect(x: 0, y: 0, width: 1512, height: 982), visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 950), isBuiltIn: true)
-    }
-}
-
 /// Where the island is, and where the circles sit beside it.
 ///
 /// On the Mac's own display it is the notch. A display that was plugged in has none, so
 /// there it floats free of the edge as a pill, like the Dynamic Island of an iPhone.
+///
+/// At a side of the screen it is a pill standing on end, no wider than one of its circles,
+/// which line up above and below it.
 ///
 /// The overlay window is only as wide as the island needs, and everything here is in
 /// panel coordinates: origin at the window's top left, y growing downward.
@@ -53,7 +22,14 @@ struct NotchGeometry: Equatable {
     static let cardGap: CGFloat = 9
     static let cardMargin: CGFloat = 12
 
-    /// The window at its tallest, with a card dropped down, in screen coordinates.
+    /// Between a pill at a side and the edge of the screen: as far, for its size, as the one on
+    /// an iPhone is from the top.
+    private static let edgeGap: CGFloat = 10
+    /// A circle at a side, where there is no menu bar to fit into.
+    private static let sideDiameter: CGFloat = 28
+
+    var edge = IslandEdge.top
+    /// The window at its largest, with a card open, in screen coordinates.
     var panelFrame: CGRect
     /// The notch or the pill, with no card open.
     var islandRect: CGRect
@@ -78,9 +54,13 @@ struct NotchGeometry: Equatable {
     }
 
     @MainActor
-    static func current() -> NotchGeometry { NotchGeometry(on: .preferred) }
+    static func current(_ dock: IslandDock = IslandDock()) -> NotchGeometry { NotchGeometry(dock, on: .chosen(for: dock, among: IslandScreen.all)) }
 
-    init(on screen: IslandScreen) {
+    init(_ dock: IslandDock = IslandDock(), on screen: IslandScreen) {
+        if dock.edge != .top {
+            self.init(side: dock.edge, along: dock.along, on: screen)
+            return
+        }
         if let notch = screen.notch {
             self.init(screen: screen.frame, notch: notch, form: .realNotch)
             return
@@ -94,6 +74,28 @@ struct NotchGeometry: Equatable {
         self.init(screen: screen.frame, notch: island, form: screen.isBuiltIn ? .drawnNotch : .pill)
     }
 
+    /// Beside the Dock, if that is at the same edge.
+    private init(side: IslandEdge, along: Double, on screen: IslandScreen) {
+        let space = screen.visibleFrame, diameter = Self.sideDiameter, island = CGSize(width: diameter, height: SideMeters.length)
+        // Both ends always have room for all their circles, moved aside for an open island.
+        let reach = SideMeters.openSize.height / 2 + CGFloat(Self.maximumPerSide) * (diameter + Self.gap) + 6
+        let center = (reach * 2 >= space.height ? space.height / 2 : reach + (space.height - reach * 2) * min(max(along, 0), 1)).rounded()
+        let width = Self.edgeGap + diameter + Self.cardGap + ExpandedCard.size(details: 0).width + Self.cardMargin, height = min(500, space.height)
+        let top = min(max(0, center - height / 2), space.height - height).rounded()
+        panelFrame = CGRect(x: side == .left ? space.minX : space.maxX - width, y: space.maxY - top - height, width: width, height: height)
+        islandRect = CGRect(x: side == .left ? Self.edgeGap : width - Self.edgeGap - diameter, y: center - top - island.height / 2, width: diameter, height: island.height)
+        (edge, form, circleDiameter) = (side, .pill, diameter)
+    }
+
+    var isVertical: Bool { edge != .top }
+
+    /// Swaps a point's two directions at a side of the screen, and swaps them back. That way
+    /// `x` always runs along the line of circles, and `y` across it.
+    func turned(_ point: CGPoint) -> CGPoint { isVertical ? CGPoint(x: point.y, y: point.x) : point }
+    /// The island, and how long the window is, turned the same way.
+    var strip: CGRect { isVertical ? CGRect(x: islandRect.minY, y: islandRect.minX, width: islandRect.height, height: islandRect.width) : islandRect }
+    var stripLength: CGFloat { isVertical ? panelFrame.height : panelFrame.width }
+
     private static func circleDiameter(_ notchHeight: CGFloat) -> CGFloat { max(20, min(34, notchHeight - 4)) }
 
     /// The outline of the island, reaching further down the screen by `extra`.
@@ -104,7 +106,11 @@ struct NotchGeometry: Equatable {
     private func pill(hanging extra: CGFloat) -> Path {
         var rect = islandRect
         rect.size.height += extra
-        return Path(roundedRect: rect, cornerRadius: min(rect.width / 2, rect.height / 2, 22), style: .continuous)
+        return Self.pill(rect)
+    }
+
+    static func pill(_ rect: CGRect) -> Path {
+        Path(roundedRect: rect, cornerRadius: min(rect.width / 2, rect.height / 2, 22), style: .continuous)
     }
 
     /// The outline of the notch, as macOS itself has it for a MacBook Pro: bottom corners
@@ -130,28 +136,39 @@ struct NotchGeometry: Equatable {
         }
     }
 
-    /// Everyday height: just the strip the circles live in.
-    var compactHeight: CGFloat { islandRect.maxY + 22 }
+    /// The window with nothing open: just the strip the circles live in.
+    var compactFrame: CGRect {
+        var frame = panelFrame
+        if isVertical {
+            frame.size.width = Self.edgeGap + circleDiameter + 18
+            if edge == .right { frame.origin.x = panelFrame.maxX - frame.width }
+        } else {
+            frame.size.height = islandRect.maxY + 22
+            frame.origin.y = panelFrame.maxY - frame.height
+        }
+        return frame
+    }
 
-    /// The centre of the circle `rank` places out from the island on one side.
-    func slotCenter(side: IslandSide, rank: Int) -> CGPoint {
-        let offset = Self.gap + circleDiameter / 2 + CGFloat(rank) * (circleDiameter + Self.gap)
-        return CGPoint(x: side == .right ? islandRect.maxX + offset : islandRect.minX - offset, y: islandRect.midY)
+    /// The centre of the circle `rank` places out from the island on one side, which is
+    /// above it for the left one at a side of the screen. An open island needs `room`.
+    func slotCenter(side: IslandSide, rank: Int, room: CGFloat = 0) -> CGPoint {
+        let offset = room + Self.gap + circleDiameter / 2 + CGFloat(rank) * (circleDiameter + Self.gap)
+        return turned(CGPoint(x: side == .right ? strip.maxX + offset : strip.minX - offset, y: strip.midY))
     }
 
     /// Where a circle hides: just inside that end of the island, with nothing showing.
     func slotOrigin(side: IslandSide) -> CGPoint {
         let inside = circleDiameter / 2 + 1
-        return CGPoint(x: side == .right ? islandRect.maxX - inside : islandRect.minX + inside, y: islandRect.midY)
+        return turned(CGPoint(x: side == .right ? strip.maxX - inside : strip.minX + inside, y: strip.midY))
     }
 
-    /// Which side of the island a point is on.
-    func side(for x: CGFloat) -> IslandSide { x < islandRect.midX ? .left : .right }
+    /// Which side of the island a turned point is on.
+    func side(for x: CGFloat) -> IslandSide { x < strip.midX ? .left : .right }
 
-    /// How many places out from the island a point is on its side, as a fraction:
+    /// How many places out from the island a turned point is on its side, as a fraction:
     /// 0 is the first place, 1 the second, negative is inside the island.
     func fractionalRank(for x: CGFloat, side: IslandSide) -> CGFloat {
-        let distance = side == .right ? x - islandRect.maxX : islandRect.minX - x
+        let distance = side == .right ? x - strip.maxX : strip.minX - x
         return (distance - Self.gap - circleDiameter / 2) / (circleDiameter + Self.gap)
     }
 }
