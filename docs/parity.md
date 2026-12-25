@@ -59,11 +59,27 @@ Agent Island aims to do everything [Amphetamine 6](https://github.com/x74353/Amp
 | Stop at a chosen heat level | Built |
 | Stop in Low Power Mode | Built |
 
+## d. Triggers from the Mac
+
+| Feature | Status |
+|---|---|
+| A schedule | Tested |
+| Power source | Tested |
+| Battery level | Built. The reading is tested |
+| Low Power Mode | Built. The reading is tested |
+| Number of displays | Tested |
+| Screen mirroring | Built |
+| Idle time | Built. The reading is tested |
+| CPU load | Built. The reading is tested |
+| Sound playing | Built. The reading is tested |
+| Camera or microphone in use | Built |
+| A meeting is on | Built. Needs permission to see the calendars |
+| A Focus with the app's filter | Built |
+
 ## Still to come
 
 | Group | Status |
 |---|---|
-| d. Triggers from the Mac | Missing |
 | e. Triggers from apps | Missing |
 | f. Triggers from devices | Missing |
 | g. Triggers from the network | Missing |

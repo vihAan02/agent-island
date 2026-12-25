@@ -12,7 +12,7 @@ enum AwakeEnds {
     @MainActor
     static func isGoing(_ end: AwakeSession.End, now: Date = Date()) -> Bool? {
         switch end {
-        case .agent, .date, .never: nil
+        case .agent, .date, .never, .trigger: nil
         case .app(let id, _): !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
         case .process(let name): isRunning(process: name)
         case .download(let path): Download.isGoing(path, now: now)
