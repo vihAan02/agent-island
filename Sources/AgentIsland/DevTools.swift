@@ -126,7 +126,7 @@ enum DevTools {
     /// needs no permission.
     private static func probe(_ model: IslandModel, seconds: Int) async {
         let geometry = model.geometry
-        print("notch \(geometry.notchRect) \(geometry.hasRealNotch ? "real" : "made up"), circles \(Int(geometry.circleDiameter))pt, panel \(geometry.panelFrame)")
+        print("notch \(geometry.islandRect) \(geometry.form), circles \(Int(geometry.circleDiameter))pt, panel \(geometry.panelFrame)")
         print("hook socket: \(IslandPaths.socketPath)\nclaude hooks: \(AppEnvironment.shared.hooks.state(for: .claude))")
         print("lid \(LidWatch {}.isClosed ? "closed" : "open"), \(LidWatch.hasOtherDisplay ? "another display connected" : "no other display")")
         var last: [String] = []
@@ -210,7 +210,8 @@ enum DevTools {
     /// the sheets named.
     private static func render(to directory: String) async {
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 662, y: 0, width: 188, height: 32), hasRealNotch: true)
+        let notched = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 662, y: 0, width: 188, height: 32), form: .realNotch)
+        var geometry = notched
         let start = Date()
         // Loads the pet before anything is drawn.
         _ = PetStore.shared.frame(pet: IslandSettings().codexPetID, row: 0, column: 0)
@@ -231,7 +232,7 @@ enum DevTools {
             model.handle(events, now: start.addingTimeInterval(-early))
             change(model)
             view.draw(at: start.addingTimeInterval(delay), scale: window.backingScaleFactor)
-            let notch = geometry.notchRect, scale = window.backingScaleFactor
+            let notch = geometry.islandRect, scale = window.backingScaleFactor
             let left = notch.minX + min(0, sides.lowerBound), right = notch.maxX + max(0, sides.upperBound)
             return await photograph(window)?.cropping(to: CGRect(x: left * scale, y: 0, width: (right - left) * scale, height: height * scale))
         }
@@ -241,7 +242,7 @@ enum DevTools {
         }
         func write(_ name: String, columns: Int = 2, _ scenes: @autoclosure () async -> [(String, CGImage?)]) async {
             guard isWanted(name) else { return }
-            let sheet = Sheet(columns: columns, scenes: await scenes())
+            let sheet = Sheet(columns: columns, backdrop: geometry == notched ? Color(white: 0.17) : Color(white: 0.6), scenes: await scenes())
             let renderer = ImageRenderer(content: sheet)
             renderer.scale = 2
             save(renderer.cgImage, to: "\(directory)/\(name).png")
@@ -267,7 +268,7 @@ enum DevTools {
         await write("emerge", columns: 3, await each([0.08, 0.14, 0.2, 0.26, 0.34, 0.45, 0.6, 0.9, 1.6]) { ("\($0)s", await scene(after: $0, pair([], []))) })
         // Along the strip, measured from the left end of the picture.
         await write("drag", await each([40.0, 90, 150, 250, 390, 440]) { shown in
-            let x = shown + geometry.notchRect.minX - 170
+            let x = shown + geometry.islandRect.minX - 170
             return ("dragged to \(Int(shown))", await scene(pair([], [])) { model in
                 let from = model.bubbles[0].motion.restingPlace
                 model.pressBegan(on: model.bubbles[0].id, at: from, now: start.addingTimeInterval(1))
@@ -370,6 +371,19 @@ enum DevTools {
                 if delay > 1 { model.toggleMeter(.context, now: start.addingTimeInterval(4)) }
             })
         })
+        // The pill, on a display that was plugged in.
+        geometry = NotchGeometry(on: IslandScreen(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080), visibleFrame: CGRect(x: 0, y: 0, width: 1920, height: 1050), isBuiltIn: false))
+        await write("pill", [
+            ("working", await scene(pair([], []))), ("a circle on each side", await usage(height: 62) { _ in }),
+            ("a card", await usage { $0.expand("claude:a", now: start) }),
+            ("a ring open", await usage { $0.expand("claude:a", now: start); $0.toggleMeter(.fiveHours, now: start) }),
+            ("bars", await bars()), ("on the other side", await usage { $0.expand("codex:x", now: start) }),
+        ])
+        await write("pill-emerge", columns: 3, await each([0.08, 0.14, 0.2, 0.26, 0.34, 0.45, 0.6, 0.9, 1.6]) { ("\($0)s", await scene(after: $0, pair([], []))) })
+        await write("pill-down", await each([0.06, 0.12, 0.18, 0.24, 0.35, 0.6]) { delay in
+            ("\(delay)s", await usage(after: 2 + delay) { $0.expand("claude:a", now: start.addingTimeInterval(2)) })
+        })
+        geometry = notched
         await write("details", columns: 3, [
             ("a question", await card(details: true, [], ask: .questions(questions)) { $0.activity["claude:c"] = timeline }),
             ("a plan", await card(details: true, [], ask: .plan(plan)) { $0.activity["claude:c"] = timeline }),
@@ -550,6 +564,7 @@ enum DevTools {
 
     private struct Sheet: View {
         let columns: Int
+        let backdrop: Color
         let scenes: [(String, CGImage?)]
 
         var body: some View {
@@ -557,13 +572,13 @@ enum DevTools {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), alignment: .topLeading), count: columns), alignment: .leading, spacing: 18) {
                 ForEach(Array(scenes.enumerated()), id: \.offset) { _, scene in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(scene.0).font(.system(size: 11).monospaced()).foregroundStyle(.white.opacity(0.6))
+                        Text(scene.0).font(.system(size: 11).monospaced()).foregroundStyle(.white.opacity(0.8))
                         if let image = scene.1 { Image(decorative: image, scale: 2) }
                     }
                 }
             }
             .padding(12)
-            .background(Color(white: 0.17))
+            .background(backdrop)
         }
     }
 }

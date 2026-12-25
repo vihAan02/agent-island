@@ -63,7 +63,7 @@ enum IslandLayout {
     /// `details` runs from 0, folded, to 1, dropped down; it can pass 1 a little on its
     /// spring, and the card stretches with it.
     static func cardRect(side: Double, geometry: NotchGeometry, details: Double) -> CGRect {
-        let size = ExpandedCard.size(details: details), notch = geometry.notchRect
+        let size = ExpandedCard.size(details: details), notch = geometry.islandRect
         // On a narrow screen, it stays on the screen first.
         let left = max(NotchGeometry.cardMargin, notch.minX - NotchGeometry.cardGap - size.width)
         let right = min(geometry.panelFrame.width - NotchGeometry.cardMargin - size.width, notch.maxX + NotchGeometry.cardGap)
@@ -73,7 +73,7 @@ enum IslandLayout {
 
     /// The meters hang from the notch, exactly as wide as it is.
     static func metersRect(_ style: MeterStyle, geometry: NotchGeometry, unfolded: [Double]) -> CGRect {
-        let notch = geometry.notchRect
+        let notch = geometry.islandRect
         return CGRect(x: notch.minX, y: notch.maxY, width: notch.width, height: NotchMeters.height(style, unfolded: unfolded))
     }
 }

@@ -64,6 +64,8 @@ Hovering over a circle makes it swell slightly; nothing else happens until you c
 
 New circles land next to the notch on the left and push the others outward. When the left side is full, new circles go to the right. You can change the starting side in the window's Island page.
 
+**On another display.** The island uses the display with a notch, or else the main one. A display you plug in has no notch, so there the island is a pill that floats just clear of the edge, like an iPhone's Dynamic Island. The circles come out of it the same way, and it opens up to show the meters. A Mac whose own display has no notch still gets one drawn.
+
 ## Keeping your Mac awake
 
 Agent Island can keep your Mac awake **until a chosen session finishes**, and then let it sleep.
