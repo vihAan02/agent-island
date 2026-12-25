@@ -10,6 +10,29 @@ struct GeneralPane: View {
     var body: some View {
         Form {
             Section {
+                Picker("Icon", selection: $settings.menuIcon) {
+                    ForEach(MenuIcon.allCases) { icon in
+                        if let symbol = icon.symbol(isAwake: true) { Label(icon.title, systemImage: symbol) } else { Text(icon.title) }
+                    }
+                }
+                if settings.menuIcon == .own {
+                    HStack {
+                        Button("Choose\u{2026}", action: chooseImage)
+                        if let image = MenuIcon.own(isAwake: true, isPlain: settings.menuIconIsPlain) {
+                            Image(nsImage: image).id(settings.menuIconVersion)
+                        } else {
+                            Text("None yet, so the circles stay.").font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    Toggle("In one color, like the others", isOn: $settings.menuIconIsPlain)
+                }
+            } header: {
+                Text("Menu bar")
+            } footer: {
+                Text("It is filled in while this Mac is being kept awake. An image of your own is fainter while this Mac may sleep.")
+            }
+
+            Section {
                 Toggle("Show a notification", isOn: $settings.awakeNotifies)
                 if settings.awakeNotifies, !mayNotify {
                     HStack {
@@ -52,6 +75,13 @@ struct GeneralPane: View {
         .task { mayNotify = await Notices.isAllowed() }
         .onChange(of: settings.awakeNotifies) { if settings.awakeNotifies { Task { await allow() } } }
         .onAppear { apply() }
+    }
+
+    private func chooseImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if MenuIcon.keep(url) { settings.menuIconVersion += 1 } else { NSSound.beep() }
     }
 
     private func allow() async {

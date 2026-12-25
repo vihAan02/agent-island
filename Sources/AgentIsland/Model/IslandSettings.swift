@@ -55,6 +55,12 @@ final class IslandSettings {
     var awakeMoveEvery: TimeInterval { didSet { save(awakeMoveEvery, "awakeMoveEvery") } }
     /// Drives to keep from sleeping, by id, with their names.
     var awakeDrives: [String: String] { didSet { save(awakeDrives, "awakeDrives") } }
+    var awakeKeepsHistory: Bool { didSet { save(awakeKeepsHistory, "awakeKeepsHistory") } }
+    var menuIcon: MenuIcon { didSet { save(menuIcon.rawValue, "menuIcon") } }
+    /// Draw the user's own image in one color, as macOS draws its own icons.
+    var menuIconIsPlain: Bool { didSet { save(menuIconIsPlain, "menuIconIsPlain") } }
+    /// Goes up when the user's own image is another one.
+    var menuIconVersion = 0
     /// Say so when the Mac starts to be kept awake, and when that ends. No sound is empty.
     var awakeNotifies: Bool { didSet { save(awakeNotifies, "awakeNotifies") } }
     var awakeStartSound: String { didSet { save(awakeStartSound, "awakeStartSound") } }
@@ -96,6 +102,9 @@ final class IslandSettings {
         awakeLockAfter = defaults.object(forKey: "awakeLockAfter") as? Double ?? 0
         awakeMoveEvery = defaults.object(forKey: "awakeMoveEvery") as? Double ?? 0
         awakeDrives = defaults.dictionary(forKey: "awakeDrives") as? [String: String] ?? [:]
+        awakeKeepsHistory = defaults.object(forKey: "awakeKeepsHistory") as? Bool ?? true
+        menuIcon = defaults.string(forKey: "menuIcon").flatMap(MenuIcon.init) ?? .circles
+        menuIconIsPlain = defaults.object(forKey: "menuIconIsPlain") as? Bool ?? true
         awakeNotifies = defaults.object(forKey: "awakeNotifies") as? Bool ?? false
         awakeStartSound = defaults.string(forKey: "awakeStartSound") ?? ""
         awakeEndSound = defaults.string(forKey: "awakeEndSound") ?? ""

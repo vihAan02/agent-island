@@ -23,6 +23,7 @@ struct MainWindowView: View {
             case .island: IslandPane(settings: model.settings)
             case .awake: AwakePane(model: model, settings: model.settings, helper: powerHelper)
             case .triggers: TriggersPane(model: model)
+            case .history: HistoryPane(history: model.awake.history, settings: model.settings) { model.rebuild() }
             case .hooks: HooksPane(hooks: hooks)
             case .general: GeneralPane(settings: model.settings, hotKeys: AppEnvironment.shared.hotKeys)
             }

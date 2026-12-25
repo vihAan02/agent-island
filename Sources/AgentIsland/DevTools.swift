@@ -383,8 +383,56 @@ enum DevTools {
                 AgentQuestion(question: "Which checks?", header: "Checks", options: [.init(label: "Lint"), .init(label: "Tests")], multiSelect: true),
             ])) { $0.picks["claude:c"] = ["Which checks?": ["Tests"]] }),
         ])
+        await renderMenuIcons(to: directory)
         await renderWindow(to: directory)
         NSApp.terminate(nil)
+    }
+
+    /// Every menu bar icon, as it is in the menu bar right now, not drawn anew.
+    private static func renderMenuIcons(to directory: String) async {
+        let model = AppEnvironment.shared.model, own = model.settings.menuIcon
+        // Somebody's own image is left alone.
+        let hasOwn = FileManager.default.fileExists(atPath: MenuIcon.ownPath)
+        if !hasOwn, let paw = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: nil)?.tiffRepresentation {
+            let file = FileManager.default.temporaryDirectory.appending(path: "paw-\(getpid()).tiff")
+            try? paw.write(to: file)
+            _ = MenuIcon.keep(file)
+            try? FileManager.default.removeItem(at: file)
+        }
+        defer {
+            model.settings.menuIcon = own
+            if !hasOwn { try? FileManager.default.removeItem(atPath: MenuIcon.ownPath) }
+        }
+        func shown() -> NSImage? {
+            func buttons(_ view: NSView?) -> [NSStatusBarButton] { (view as? NSStatusBarButton).map { [$0] } ?? view?.subviews.flatMap(buttons) ?? [] }
+            return NSApp.windows.flatMap { buttons($0.contentView) }.compactMap(\.image).first
+        }
+        var rows: [(String, NSImage?, NSImage?)] = []
+        for icon in MenuIcon.allCases {
+            model.settings.menuIcon = icon
+            model.follow(.end)
+            try? await Task.sleep(for: .milliseconds(200))
+            let idle = shown()
+            model.follow(.start(minutes: nil))
+            try? await Task.sleep(for: .milliseconds(200))
+            rows.append((icon.title, idle, shown()))
+        }
+        model.follow(.end)
+        let sheet = Grid(alignment: .leading, horizontalSpacing: 40, verticalSpacing: 14) {
+            GridRow { Text("Icon"); Text("May sleep"); Text("Kept awake") }.foregroundStyle(.orange)
+            ForEach(rows, id: \.0) { row in
+                GridRow {
+                    Text(row.0)
+                    ForEach([0, 1], id: \.self) { index in
+                        if let image = index == 0 ? row.1 : row.2 { Image(nsImage: image) } else { Text("none") }
+                    }
+                }
+            }
+        }
+        .foregroundStyle(.white).font(.system(size: 15)).padding(24).background(Color(white: 0.13))
+        let renderer = ImageRenderer(content: sheet)
+        renderer.scale = 2
+        save(renderer.cgImage, to: "\(directory)/menu-icons.png")
     }
 
     /// Each page of the main window, with sessions in every kind of state.
@@ -417,6 +465,17 @@ enum DevTools {
         let all: NSEvent.ModifierFlags = [.control, .option, .command]
         (model.settings.awakeNotifies, model.settings.awakeEndSound) = (true, "Glass")
         model.settings.hotKeys = ["awake": HotKey(code: 0, flags: all, characters: "a")!, "window": HotKey(code: 34, flags: all, characters: "i")!]
+        let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
+        func span(_ days: Double, _ minutes: Double, _ causes: [String: Double], _ ending: String?) -> AwakeSpan {
+            let start = noon - days * 86_400
+            return AwakeSpan(startedAt: start, endedAt: start + minutes * 60, ending: ending, seconds: minutes * 60, causes: causes.mapValues { $0 * 60 })
+        }
+        model.awake.history.show([
+            span(9, 50, ["A timer": 50], "The time is up"), span(3, 480, ["Overnight renders": 480], "Overnight renders no longer holds"),
+            span(2, 95, ["Drag circles between sides": 95], "Usage limit reached. This Mac wakes at 2:27 PM, and Claude carries on"),
+            span(1, 130, ["Fix the flaky test": 130, "At my desk": 60], "Fix the flaky test finished"),
+            span(0, 42, ["Choose a model": 42], "The battery is at 14%"), span(-0.05, 20, ["Choose a model": 20], nil),
+        ])
         SleepBlockers.sample = [.init(id: 1, name: "Music", reasons: ["Playing"]), .init(id: 2, name: "backupd", reasons: ["Backing up"])]
         let menu = NSHostingMenu(rootView: IslandMenu(model: model, hooks: AppEnvironment.shared.hooks, powerHelper: AppEnvironment.shared.powerHelper))
         try? outline(menu).write(toFile: "\(directory)/menu.txt", atomically: true, encoding: .utf8)
