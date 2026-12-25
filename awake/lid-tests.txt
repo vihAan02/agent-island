@@ -1,0 +1,62 @@
+Real lid tests on a MacBook, 25 December 2026, with the lid helper installed.
+Each recorder writes a line every 2 seconds, so a sleep shows as a gap. Below each is what macOS's own log (pmset -g log) says.
+
+== 1. Lid closed on battery for 2 minutes, the app holds
+11:07:23 lid=open power=battery 58% sleepDisabled=1 gap=0s
+11:08:28 lid=closed power=battery 57% sleepDisabled=1 gap=2s
+11:10:36 lid=open power=battery 56% sleepDisabled=1 gap=2s
+after: sleepDisabled=0
+longest gap: 3s
+11:08:27Notification        	Display is turned off                                                      	
+11:10:35Notification        	Display is turned on                                                       	
+
+== 2. Charger in and out with the lid closed, then the app lets go
+11:11:11 lid=open power=battery 56% sleepDisabled=1 gap=0s
+11:18:06 lid=closed power=battery 51% sleepDisabled=1 gap=2s
+11:18:35 lid=closed power=charger 51% sleepDisabled=1 gap=2s
+11:19:20 lid=closed power=battery 51% sleepDisabled=1 gap=2s
+11:19:48 THE APP LETS GO, lid still closed
+11:19:50 lid=closed power=battery 51% sleepDisabled=0 gap=3s
+11:23:07 lid=open power=battery 51% sleepDisabled=0 gap=170s  <-- SLEPT?
+after: sleepDisabled=0
+11:18:05Notification        	Display is turned off                                                      	
+11:18:34Notification        	Display is turned on                                                       	
+11:18:38Notification        	Display is turned off                                                      	
+11:20:15Sleep               	Entering Sleep state due to 'Software Sleep pid=46219':TCPKeepAlive=active Using Batt (C
+11:20:17Wake Requests       	[process=mDNSResponder request=Maintenance deltaSecs=7198 wakeAt=2026-12-25 13:20:15 inf
+11:20:17PM Client Acks      	Delays to Sleep notifications: [com.apple.bluetooth.sleep is slow(1534 ms)]
+11:23:05Wake                	Wake from Deep Idle [CDNVA] : due to smc.sysState.Wake(0x70070000) lid SMC.OutboxNotEmpt
+11:23:05Kernel Client Acks  	Delays to Sleep notifications: [Aibo is slow(5165 ms)]
+11:23:05Kernel Client Acks  	Delays to Wake notifications: [AppleCS42L84Audio driver is slow(msg: DidChangeState to 1
+11:23:05Notification        	Display is turned on                                                       	
+
+== 3. A made-up usage limit that resets 390 s later, lid closed
+11:24:48 lid=open sleepDisabled=1 50% gap=0s
+11:26:29 lid=closed sleepDisabled=1 50% gap=2s
+11:26:34 LIMIT HIT, resets in 390s. App: Letting this Mac sleep until 11:29 AM, when the usage limit resets
+11:26:34 wake set: [1] wake at 12/25/2026 11:29:59 by com.agentisland.power
+11:26:36 timer ended, sleepDisabled=0
+11:26:38 lid=closed sleepDisabled=0 50% gap=2s
+11:30:01 lid=closed sleepDisabled=0 49% gap=178s  <-- SLEPT
+11:30:01 AWAKE AGAIN, lid closed. App: Awake for agent-island-awake
+11:30:03 lid=closed sleepDisabled=1 49% gap=2s
+11:31:31 App before the end: Awake for agent-island-awake
+11:31:31 TEST COPY QUIT, so the Mac may sleep again
+11:31:33 lid=closed sleepDisabled=0 49% gap=2s
+11:32:14 lid=open sleepDisabled=0 49% gap=34s  <-- SLEPT
+11:26:28Notification        	Display is turned off                                                      	
+11:27:01Sleep               	Entering Sleep state due to 'Software Sleep pid=51997':TCPKeepAlive=active Using Batt (C
+11:27:03Wake Requests       	[process=mDNSResponder request=Maintenance deltaSecs=7199 wakeAt=2026-12-25 13:27:02 inf
+11:27:03PM Client Acks      	Delays to Sleep notifications: [com.apple.bluetooth.sleep is slow(1551 ms)]
+11:29:59DarkWake            	DarkWake from Deep Idle [CDNP] : due to NUB.SPMI0.SW3.IRQ nub-spmi0.0x02 rtc/ Using BATT
+11:29:59Kernel Client Acks  	Delays to Wake notifications: [AppleCS42L84Audio driver is slow(msg: DidChangeState to 1
+11:31:38Sleep               	Entering Sleep state due to 'Maintenance Sleep':TCPKeepAlive=active Using Batt (Charge:4
+11:31:40Wake Requests       	[process=mDNSResponder request=Maintenance deltaSecs=7198 wakeAt=2026-12-25 13:31:38 inf
+11:31:40PM Client Acks      	Delays to Sleep notifications: [com.apple.bluetooth.sleep is slow(1543 ms)]
+11:32:13Wake                	Wake from Deep Idle [CDNVA] : due to smc.sysState.Wake(0x70070000) lid SMC.OutboxNotEmpt
+11:32:13Kernel Client Acks  	Delays to Wake notifications: [AppleCS42L84Audio driver is slow(msg: DidChangeState to 1
+11:32:13Notification        	Display is turned on                                                       	
+
+== 4. The app is killed, and the app is frozen, while it holds (lid open, a test copy)
+killed: normal sleep after 0 s
+frozen: normal sleep after 13 s
