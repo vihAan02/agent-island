@@ -43,8 +43,13 @@ final class PanelController {
         follow()
         panel.orderFrontRegardless()
 
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { model.geometry = .current() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                model.geometry = .current()
+                // Now, since nothing is drawn while the panel is on a screen that has gone. And
+                // the system may have moved the panel though the notch is where it was.
+                self?.follow()
+            }
         }
     }
 

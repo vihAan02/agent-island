@@ -74,6 +74,11 @@ struct HookEvent: Sendable, Equatable {
     var wantsReply = false
     /// Present only when the hook fires inside a subagent.
     var agentID: String?
+    /// What else this one call does. Claude asks about each action in a batch of them on
+    /// its own, and then reports only the batch.
+    var batched: [String] = []
+    /// The subagent this call has handed back the work of, which is over by then.
+    var finishedAgent: String?
     /// Work still running when a turn ends: agents that will bring Claude back to
     /// work when they finish, and everything else, such as a dev server.
     var backgroundAgents = 0
@@ -124,6 +129,11 @@ struct HookEvent: Sendable, Equatable {
         let input = payload["tool_input"]
         hook.toolName = text(payload["tool_name"])
         hook.toolSummary = ToolSummary.describe(toolName: hook.toolName, toolInput: input)
+        hook.batched = ToolSummary.describeBatch(toolName: hook.toolName, toolInput: input)
+        // One sent to the background comes back at once, and is only just starting.
+        if name == .postToolUse, let result = payload["tool_response"] as? [String: Any], text(result["status"]) == "completed" {
+            hook.finishedAgent = text(result["agentId"])
+        }
         hook.ask = PendingAsk.parse(toolName: hook.toolName, toolInput: input)
         // Only the two tools that wait on the user keep their input around.
         if hook.ask != nil, let input { hook.toolInput = try? JSONSerialization.data(withJSONObject: input) }
@@ -192,6 +202,17 @@ enum ToolSummary {
         }
         return name
     }
+
+    /// The same for each action in a batch, such as Claude in Chrome's `browser_batch`. They
+    /// go by their short names there, and are tools of the same server.
+    static func describeBatch(toolName: String?, toolInput: Any?) -> [String] {
+        guard let toolName, let server = toolName.range(of: "__", options: .backwards),
+              let actions = (toolInput as? [String: Any])?["actions"] as? [[String: Any]] else { return [] }
+        return actions.compactMap { action in
+            guard let name = action["name"] as? String else { return nil }
+            return describe(toolName: name.hasPrefix("mcp__") ? name : toolName[..<server.upperBound] + name, toolInput: action["input"])
+        }
+    }
 }
 
 // MARK: - Claude's own files
@@ -212,6 +233,8 @@ struct ClaudeRegistryEntry: Sendable, Equatable {
     /// the Claude Code session id.
     var hostSessionID: String?
     var statusUpdatedAt: Date?
+    /// When its process started.
+    var startedAt: Date?
     /// When the user last sent it a message.
     var promptedAt: Date?
     /// The effort it was launched with.
@@ -240,6 +263,7 @@ struct ClaudeRegistryEntry: Sendable, Equatable {
             entrypoint: object["entrypoint"] as? String,
             hostSessionID: object["hostSessionId"] as? String,
             statusUpdatedAt: date("statusUpdatedAt"),
+            startedAt: date("startedAt"),
             promptedAt: date("promptedAt")
         )
     }

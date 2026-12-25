@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 
 @testable import AgentIsland
@@ -140,6 +141,19 @@ struct PetCatalogFallbackTests {
 
         let catalog = PetCatalog(archives: ["/nope"], petsDirectory: root, cacheDirectory: root)
         #expect(catalog.customPets() == ["sparky": petDirectory + "/spritesheet.webp"])
+    }
+
+    @Test("A picture too small to hold the frames is no sheet, and no crash", arguments: [CGSize(width: 200, height: 5), CGSize(width: 3, height: 200)])
+    func tinySheet(size: CGSize) throws {
+        let root = NSTemporaryDirectory() + "island-pets-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try FileManager.default.createDirectory(atPath: root + "/dot", withIntermediateDirectories: true)
+        try Data(#"{"id":"dot","spritesheetPath":"dot.png"}"#.utf8).write(to: URL(fileURLWithPath: root + "/dot/pet.json"))
+        let picture = try #require(CGImage.draw(size, scale: 1) { $0.fill(CGRect(origin: .zero, size: size)) })
+        let file = try #require(CGImageDestinationCreateWithURL(URL(fileURLWithPath: root + "/dot/dot.png") as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(file, picture, nil)
+        #expect(CGImageDestinationFinalize(file))
+        #expect(PetCatalog(archives: ["/nope"], petsDirectory: root, cacheDirectory: root + "/cache").frames(for: "dot") == nil)
     }
 }
 

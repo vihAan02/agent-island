@@ -39,6 +39,18 @@ struct DetailTests {
         #expect(stat == DiffStat(added: 4, removed: 1, files: 2), "2 and four added, two removed, plus b.txt's 2 lines")
     }
 
+    @Test("Git is asked once, and may fail right after that")
+    func gitFailsLater() throws {
+        let root = NSTemporaryDirectory() + "island-git-\(UUID().uuidString)", git = root + "/git"
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        // Works the first time only, as when the folder is removed in between.
+        try Data("#!/bin/sh\nmkdir \"$2/asked\" 2>/dev/null || exit 1\nprintf '3\\t1\\ta.txt\\n'\n".utf8).write(to: URL(fileURLWithPath: git))
+        chmod(git, 0o755)
+        #expect(GitDiffStat.compute(in: root, git: git) == DiffStat(added: 3, removed: 1, files: 1))
+        #expect(GitDiffStat.compute(in: root, git: git) == nil)
+    }
+
     @Test("A folder outside any repository has no diff")
     func noRepository() {
         #expect(GitDiffStat.compute(in: "/") == nil)

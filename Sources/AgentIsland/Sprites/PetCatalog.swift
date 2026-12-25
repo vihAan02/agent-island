@@ -136,6 +136,8 @@ struct PetCatalog: Sendable {
     /// The rows in use, cell by cell so that no frame bleeds into the next.
     private static func shrink(_ sheet: CGImage) -> CGImage? {
         let cell = CGSize(width: sheet.width / PetAnimation.sheetColumns, height: sheet.height / PetAnimation.sheetRows)
+        // Anyone can make a pet, and not every picture is a sheet of frames.
+        guard cell.width >= 1, cell.height >= 1 else { return nil }
         let height = frameHeight, width = (cell.width / cell.height * height).rounded()
         let rows = PetAnimation.all.count
         return CGImage.draw(CGSize(width: width * CGFloat(PetAnimation.sheetColumns), height: height * CGFloat(rows)), scale: 1) { context in

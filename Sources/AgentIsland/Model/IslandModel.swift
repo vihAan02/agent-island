@@ -99,6 +99,10 @@ final class IslandModel {
     @ObservationIgnored private var claudeWatcher: ClaudeWatcher?
     @ObservationIgnored private var codexWatcher: CodexWatcher?
     @ObservationIgnored private var timer: Timer?
+    /// When the timer goes off.
+    @ObservationIgnored private(set) var nextLook: Date?
+    /// How a chat is opened, except in tests.
+    @ObservationIgnored var opener: @MainActor (AgentSession) -> Void = SessionOpener.open
 
     init(settings: IslandSettings) {
         self.settings = settings
@@ -159,9 +163,7 @@ final class IslandModel {
         for event in events where settings.isWatching(event.kind) {
             record(event)
             reducer.apply(event, now: now)
-            if case .hook(let hook) = event, hook.kind == .claude, hook.agentID == nil, let path = hook.transcriptPath {
-                claudeWatcher?.hookNamed(path, session: hook.sessionID)
-            }
+            if case .hook(let hook) = event { claudeWatcher?.heard(hook) }
         }
         dropSettledAsks()
         rebuild(now: now)
@@ -192,7 +194,7 @@ final class IslandModel {
         arrangement.preferredSide = settings.newCircleSide
         arrangement.sync(with: visible.map(\.id))
         if let press, !visible.contains(where: { $0.id == press.id }) { self.press = nil }
-        if let expandedID, visible.first(where: { $0.id == expandedID })?.isRetiring != false { expand(nil, now: now) }
+        if let expandedID, visible.first(where: { $0.id == expandedID })?.isRetiring != false { closeCard(now: now) }
 
         // Retiring or tucking slides a circle in; news, a peek, or switching tucking off
         // brings it back out.
@@ -235,7 +237,8 @@ final class IslandModel {
     private func scheduleRebuild(now: Date, awakeLook: Date?) {
         var due = [reducer.nextDue, awakeLook]
         for bubble in bubbles {
-            if bubble.session.isRetiring {
+            // The others close up around one that is on its way in, once it has got there.
+            if bubble.session.isRetiring || !bubble.motion.isOut && !bubble.motion.isHidden(at: now) {
                 due.append(bubble.motion.settlesAt)
             } else if let tucksAfter = settings.tucksAfter, bubble.motion.isOut, !bubble.session.status.demandsAttention,
                       !isPeeking, press?.id != bubble.id, expandedID != bubble.id {
@@ -249,8 +252,9 @@ final class IslandModel {
         if claudeWatcher != nil, expandedID.flatMap(reducer.session)?.kind == .claude {
             due.append(limitsCheckedAt.addingTimeInterval(Self.limitsInterval))
         }
+        nextLook = due.compactMap(\.self).min()
         timer?.invalidate()
-        timer = due.compactMap(\.self).min().map { date in
+        timer = nextLook.map { date in
             let wait = max(0.02, date.timeIntervalSince(now) + 0.01)
             let timer = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.rebuild() }
@@ -280,8 +284,10 @@ final class IslandModel {
         rebuild()
     }
 
+    /// Opens the chat itself, which leaves nothing for the card to say.
     func open(id: String) {
-        if let session = reducer.session(id: id) { SessionOpener.open(session) }
+        if let session = reducer.session(id: id) { opener(session) }
+        expand(nil)
     }
 
     /// A one-line roll call, for the menu and the window.
@@ -301,39 +307,45 @@ final class IslandModel {
     /// turns into the new circle's.
     func expand(_ id: String?, now: Date = Date()) {
         guard id != expandedID else { return }
+        guard let id else {
+            closeCard(now: now)
+            // Its circle was only out for the card, and may have to go back in.
+            return rebuild(now: now)
+        }
         let staysDropped = expandedID != nil && detailsOpen, isOut = cardID != nil
         // Never under an open card, or one that a click in the settings has just closed: the
         // notch would jump from one size to the other.
         if expandedID == nil { meterStyle = settings.meterStyle }
         expandedID = id
-        if let id {
-            if let cardID, cardID != id {
-                let turned = cardTurn.value(at: now)
-                // Going back to the one it was just leaving picks up from there.
-                let isBack = turningFrom?.id == id && !cardTurn.isSettled(at: now)
-                turningFrom = (cardID, isBack ? 1 : CardFrame.arrival(turned))
-                cardTurn = SpringMotion(from: isBack ? 1 - turned : 0, to: 1, velocity: isBack ? -cardTurn.velocity(at: now) : 0,
-                                        start: now, tuning: .cardOpen)
-                let places = [cardID, id].compactMap { id in bubbles.first { $0.id == id }?.motion.place(at: now).x }
-                let stray = cardStray.value(at: now) + (places.count == 2 ? places[0] - places[1] : 0)
-                cardStray = SpringMotion(from: stray, to: 0, velocity: cardStray.velocity(at: now), start: now, tuning: .cardOpen)
-            } else if !isOut {
-                cardOpenness = SpringMotion(at: 0, now: now)
-                cardSide = SpringMotion(at: cardSide(of: id), now: now)
-                cardStray = SpringMotion(at: 0, now: now)
-            }
-            cardID = id
-            cardOpenness.retarget(to: 1, at: now, tuning: .cardOpen)
-            // A question or a plan waiting on the user opens straight onto it, and a card
-            // that was dropped down stays that way.
-            setDetailsOpen(asks[id] != nil || staysDropped, animated: isOut, now: now)
-            diffsReadAt = [:]
-            rebuild(now: now)
-        } else {
-            cardOpenness.retarget(to: 0, at: now, tuning: .cardClose)
-            setDetailsOpen(false, now: now)
+        if let cardID, cardID != id {
+            let turned = cardTurn.value(at: now)
+            // Going back to the one it was just leaving picks up from there.
+            let isBack = turningFrom?.id == id && !cardTurn.isSettled(at: now)
+            turningFrom = (cardID, isBack ? 1 : CardFrame.arrival(turned))
+            cardTurn = SpringMotion(from: isBack ? 1 - turned : 0, to: 1, velocity: isBack ? -cardTurn.velocity(at: now) : 0,
+                                    start: now, tuning: .cardOpen)
+            let places = [cardID, id].compactMap { id in bubbles.first { $0.id == id }?.motion.place(at: now).x }
+            let stray = cardStray.value(at: now) + (places.count == 2 ? places[0] - places[1] : 0)
+            cardStray = SpringMotion(from: stray, to: 0, velocity: cardStray.velocity(at: now), start: now, tuning: .cardOpen)
+        } else if !isOut {
+            cardOpenness = SpringMotion(at: 0, now: now)
+            cardSide = SpringMotion(at: cardSide(of: id), now: now)
+            cardStray = SpringMotion(at: 0, now: now)
         }
-        onChange()
+        cardID = id
+        cardOpenness.retarget(to: 1, at: now, tuning: .cardOpen)
+        // A question or a plan waiting on the user opens straight onto it, and a card
+        // that was dropped down stays that way.
+        setDetailsOpen(asks[id] != nil || staysDropped, animated: isOut, now: now)
+        diffsReadAt = [:]
+        rebuild(now: now)
+    }
+
+    /// Folds the card back into its circle.
+    private func closeCard(now: Date) {
+        expandedID = nil
+        cardOpenness.retarget(to: 0, at: now, tuning: .cardClose)
+        setDetailsOpen(false, now: now)
     }
 
     func setDetailsOpen(_ open: Bool, animated: Bool = true, now: Date = Date()) {

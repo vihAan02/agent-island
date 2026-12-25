@@ -66,6 +66,21 @@ struct StatusTests {
         #expect(status(reducer) == .working)
     }
 
+    @Test("A message sent right after an interrupt starts a turn of its own")
+    func promptAfterInterrupt() {
+        // Claude writes the interrupt down first, but the hook is quicker than the transcript.
+        let events: [(TimeInterval, AgentEvent)] = [(0, hook(.userPromptSubmit)), (5, hook(.userPromptSubmit) { $0.commandName = "review" }), (5.1, transcript(.interrupted, 4.95))]
+        var reducer = SessionReducer()
+        for (seconds, event) in events { reducer.apply(event, now: at(seconds)) }
+        #expect(status(reducer) == .working)
+        #expect(reducer.session(id: id)?.command?.name == "review")
+        reducer.apply(transcript(.interrupted, 6), now: at(6))
+        #expect(status(reducer) == .idle, "and that turn can be interrupted too")
+
+        let unhooked = after((0, registry("busy", 0, prompted: 0)), (5, registry("busy", 5, prompted: 5)), (5.1, transcript(.interrupted, 4.95)))
+        #expect(status(unhooked) == .working)
+    }
+
     // MARK: - Errors
 
     @Test("A turn that failed stays red; one failed call only flashes, and keeps its clock")
@@ -129,7 +144,9 @@ struct StatusTests {
         for type in ["idle_prompt", "agent_completed"] {
             #expect(status(after((0, hook(.userPromptSubmit)), (1, hook(.stop)), (60, hook(.notification) { $0.notificationType = type }))) == .complete)
         }
-        #expect(status(after((0, hook(.userPromptSubmit)), (1, hook(.notification) { $0.notificationType = "agent_needs_input" }))) == .question)
+        for type in ["agent_needs_input", "worker_permission_prompt"] {
+            #expect(status(after((0, hook(.userPromptSubmit)), (1, hook(.notification) { $0.notificationType = type }))) == .question)
+        }
     }
 
     @Test("Calls run side by side, so only the one that asked settles its question")
@@ -150,6 +167,43 @@ struct StatusTests {
         reducer.apply(hook(.postToolUse) { ($0.agentID, $0.toolName, $0.cwd, $0.permissionMode) = ("a", "Bash", "/tmp/other", "plan") }, now: at(3))
         #expect(status(reducer) == .working)
         #expect(reducer.session(id: id)?.cwd == "/tmp/main")
+    }
+
+    private func decoded(_ name: String, agent: String? = nil, _ payload: String) throws -> AgentEvent {
+        let agent = agent.map { #""agent_id":"\#($0)","# } ?? ""
+        return .hook(try #require(HookEvent.decode(envelope: Data(#"{"agent":"claude","env":{},"payload":{"hook_event_name":"\#(name)","session_id":"s",\#(agent)\#(payload)}}"#.utf8))))
+    }
+
+    @Test("A batch of browser actions is asked about one by one, and settled all at once")
+    func batchedCalls() throws {
+        let server = "mcp__claude-in-chrome__"
+        let actions = [("navigate", #"{"url":"https://example.com"}"#), ("computer", #"{"action":"left_click"}"#)]
+        let batch = #""tool_name":"\#(server)browser_batch","tool_input":{"actions":[\#(actions.map { #"{"name":"\#($0)","input":\#($1)}"# }.joined(separator: ","))]}"#
+        var reducer = after((0, hook(.userPromptSubmit)))
+        for (name, input) in actions {
+            reducer.apply(try decoded("PermissionRequest", #""tool_name":"\#(server)\#(name)","tool_input":\#(input)"#), now: at(1))
+        }
+        reducer.apply(try decoded("PermissionRequest", #""tool_name":"Bash","tool_input":{"command":"rm a"}"#), now: at(1))
+        reducer.apply(try decoded("PermissionRequest", batch), now: at(1))
+        reducer.apply(try decoded("PostToolUse", batch), now: at(5))
+        #expect(reducer.session(id: id)?.detail == "Needs approval: Bash(rm a)", "a call beside it still waits")
+        reducer.apply(try decoded("PostToolUse", #""tool_name":"Bash","tool_input":{"command":"rm a"}"#), now: at(6))
+        #expect(status(reducer) == .working)
+    }
+
+    @Test("What a subagent asked goes away with it")
+    func finishedSubagent() throws {
+        func handedBack(_ agent: String, _ status: String) throws -> AgentEvent {
+            try decoded("PostToolUse", #""tool_name":"Agent","tool_input":{"description":"Look"},"tool_response":{"status":"\#(status)","agentId":"\#(agent)"}"#)
+        }
+        var reducer = after((0, hook(.userPromptSubmit)))
+        reducer.apply(try decoded("PermissionRequest", agent: "a", #""tool_name":"Bash","tool_input":{"command":"rm a"}"#), now: at(1))
+        reducer.apply(try handedBack("b", "completed"), now: at(2))
+        #expect(status(reducer) == .question, "another one that is over says nothing about it")
+        reducer.apply(try handedBack("a", "async_launched"), now: at(3))
+        #expect(status(reducer) == .question, "this one is only just starting")
+        reducer.apply(try handedBack("a", "completed"), now: at(4))
+        #expect(status(reducer) == .working)
     }
 
     @Test("An MCP server's question shows, and clears with its answer")
@@ -220,6 +274,23 @@ struct StatusTests {
         #expect(ultra.session(id: id)?.effort == .medium, "the launch arguments are old news by now")
     }
 
+    @Test("Turns from before this run do not say what effort it was started with")
+    func resumedWithUltracode() {
+        func listed(_ seconds: TimeInterval) -> AgentEvent {
+            .claudeRegistry([ClaudeRegistryEntry(pid: 7, sessionID: "s", cwd: "/tmp", status: "busy", statusUpdatedAt: at(seconds), startedAt: at(100), effort: .ultra)])
+        }
+        let past = [transcript(.effort(.high), 20), transcript(.effort(.xhigh), 40)]
+        // The list and the transcript are read side by side, so either can come first.
+        for events in [[listed(105)] + past, past + [listed(105)], past.prefix(1) + [listed(105)]] {
+            var reducer = after((104, hook(.sessionStart)))
+            for event in events { reducer.apply(event, now: at(110)) }
+            reducer.apply(transcript(.effort(.xhigh), 120), now: at(120))
+            #expect(reducer.session(id: id)?.effortLabel == "ultracode")
+            reducer.apply(transcript(.effort(.high), 130), now: at(130))
+            #expect(reducer.session(id: id)?.effort == .high, "it was changed since")
+        }
+    }
+
     // MARK: - Time
 
     @Test("The next thing due is known, and once done nothing more is")
@@ -257,6 +328,23 @@ struct StatusTests {
             #expect(session?.title == "Fix it")
         }
         #expect(after((0, hook(.userPromptSubmit)), (1, .claudeRegistry([crashed]))).session(id: id)?.isRetiring == true)
+    }
+
+    @Test("A session the list leaves out for a moment comes back, unless it was over or hidden")
+    func missedForAMoment() {
+        var missed = after((0, registry("busy", 0)), (5, .claudeRegistry([])))
+        #expect(missed.session(id: id)?.isRetiring == true)
+        missed.apply(registry("busy", 0), now: at(5.2))
+        #expect(missed.session(id: id)?.isRetiring == false)
+
+        let over = after((0, hook(.userPromptSubmit)), (1, registry("busy", 1)), (5, hook(.sessionEnd)), (5.1, registry("idle", 5)))
+        #expect(over.session(id: id)?.isRetiring == true, "it is listed until its process has gone")
+
+        var hidden = after((0, registry("busy", 0, prompted: 0)))
+        hidden.dismiss(id: id, now: at(4))
+        hidden.apply(.claudeRegistry([]), now: at(5))
+        hidden.apply(registry("busy", 0, prompted: 0), now: at(5.2))
+        #expect(hidden.session(id: id)?.isRetiring == true)
     }
 
     // MARK: - Codex
