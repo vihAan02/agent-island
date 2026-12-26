@@ -6,10 +6,11 @@ import SwiftUI
 /// On the Mac's own display it is the notch. A display that was plugged in has none, so
 /// there it floats free of the edge as a pill, like the Dynamic Island of an iPhone.
 ///
-/// At a side of the screen it is a pill standing on end, no wider than one of its circles,
+/// At a side of the screen it is a pill standing on end, a little wider than its circles,
 /// which line up above and below it.
 ///
-/// Every pill is as thick as every other, and as the circles beside it.
+/// Every pill is as thick as every other. The circles beside it are smaller, as they are
+/// beside the notch.
 ///
 /// The overlay window is only as wide as the island needs, and everything here is in
 /// panel coordinates: origin at the window's top left, y growing downward.
@@ -26,6 +27,8 @@ struct NotchGeometry: Equatable {
 
     /// How thick a pill is, wherever it is: about as thick as the one on an iPhone.
     static let thickness: CGFloat = 36
+    /// A circle beside a pill: as large as one beside the notch of a MacBook Pro.
+    private static let pillCircle: CGFloat = 28
     /// Between a pill at a side and the edge of the screen: as far, for its size, as the one on
     /// an iPhone is from the top.
     private static let edgeGap: CGFloat = 10
@@ -44,8 +47,7 @@ struct NotchGeometry: Equatable {
     /// - Parameters:
     ///   - notch: The notch or the pill, measured from the left edge of the screen.
     init(screen: CGRect, notch: CGRect, form: Form) {
-        // A pill is as thick as the circles beside it.
-        circleDiameter = form == .pill ? notch.height : Self.circleDiameter(notch.height)
+        circleDiameter = form == .pill ? Self.pillCircle : Self.circleDiameter(notch.height)
         // The window hugs the island: the notch plus room on each side for the circles, or
         // for a card beside it.
         let extent = max(CGFloat(Self.maximumPerSide) * (circleDiameter + Self.gap) + 28,
@@ -81,7 +83,7 @@ struct NotchGeometry: Equatable {
 
     /// How far a side's circles go, at most, which makes room for all of them, moved aside for
     /// an open island.
-    private static let sideReach = SideMeters.openSize.height / 2 + CGFloat(maximumPerSide) * (thickness + gap) + 6
+    private static let sideReach = SideMeters.openSize.height / 2 + CGFloat(maximumPerSide) * (pillCircle + gap) + 6
 
     /// How far along a side the island is with its centre this far down the screen.
     static func along(_ center: CGFloat, on screen: IslandScreen) -> Double {
@@ -102,13 +104,13 @@ struct NotchGeometry: Equatable {
 
     /// Beside the Dock, if that is at the same edge.
     private init(side: IslandEdge, along: Double, on screen: IslandScreen) {
-        let space = screen.visibleFrame, diameter = Self.thickness, island = CGSize(width: diameter, height: SideMeters.length)
+        let space = screen.visibleFrame, island = CGSize(width: Self.thickness, height: SideMeters.length)
         let reach = Self.sideReach, center = (reach * 2 >= space.height ? space.height / 2 : reach + (space.height - reach * 2) * min(max(along, 0), 1)).rounded()
-        let width = Self.edgeGap + diameter + Self.cardGap + ExpandedCard.size(details: 0).width + Self.cardMargin, height = min(500, space.height)
+        let width = Self.edgeGap + island.width + Self.cardGap + ExpandedCard.size(details: 0).width + Self.cardMargin, height = min(500, space.height)
         let top = min(max(0, center - height / 2), space.height - height).rounded()
         panelFrame = CGRect(x: side == .left ? space.minX : space.maxX - width, y: space.maxY - top - height, width: width, height: height)
-        islandRect = CGRect(x: side == .left ? Self.edgeGap : width - Self.edgeGap - diameter, y: center - top - island.height / 2, width: diameter, height: island.height)
-        (edge, form, circleDiameter) = (side, .pill, diameter)
+        islandRect = CGRect(x: side == .left ? Self.edgeGap : width - Self.edgeGap - island.width, y: center - top - island.height / 2, width: island.width, height: island.height)
+        (edge, form, circleDiameter) = (side, .pill, Self.pillCircle)
     }
 
     var isVertical: Bool { edge != .top }
@@ -176,7 +178,7 @@ struct NotchGeometry: Equatable {
     var compactFrame: CGRect {
         var frame = panelFrame
         if isVertical {
-            frame.size.width = Self.edgeGap + circleDiameter + 18
+            frame.size.width = Self.edgeGap + islandRect.width + 18
             if edge == .right { frame.origin.x = panelFrame.maxX - frame.width }
         } else {
             frame.size.height = islandRect.maxY + 22

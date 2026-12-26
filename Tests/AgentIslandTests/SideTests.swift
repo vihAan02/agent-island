@@ -4,7 +4,7 @@ import Testing
 
 @testable import AgentIsland
 
-/// At a side of the screen the island stands on end, as narrow as one circle, with the
+/// At a side of the screen the island stands on end, a little wider than a circle, with the
 /// meters in it as rings.
 @Suite("The island at a side of the screen")
 @MainActor
@@ -27,10 +27,10 @@ struct SideTests {
         return (LiquidShape(geometry: model.geometry, circles: circles, card: card, meters: meters), card, meters)
     }
 
-    @Test("It is as wide as a circle, stands on end, and is smaller than the notch", arguments: [IslandEdge.left, .right])
+    @Test("It is a little wider than a circle, stands on end, and is smaller than the notch", arguments: [IslandEdge.left, .right])
     func size(edge: IslandEdge) {
         let geometry = NotchGeometry(IslandDock(edge: edge), on: screen), island = geometry.islandRect
-        #expect(island.width == 36 && geometry.circleDiameter == 36, "as thick as every other pill")
+        #expect(island.width == 36 && geometry.circleDiameter == 28, "as thick as every other pill, with circles as large")
         #expect(island.height > 2 * island.width && island.width * island.height < 185 * 32)
         let onScreen = island.offsetBy(dx: geometry.panelFrame.minX, dy: 0)
         #expect(edge == .left ? onScreen.minX == 10 : onScreen.maxX == 1502, "just clear of its edge")
