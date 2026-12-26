@@ -23,12 +23,13 @@ struct PillTests {
     }
 
     /// 24 points is the menu bar of a display with no notch, 0 one that hides, and 37 a tall one.
-    @Test("The pill floats in the middle of the menu bar, as thick as its circles", arguments: [0.0, 24, 30, 37])
+    @Test("The pill floats just clear of the edge, as thick as its circles whatever the menu bar", arguments: [0.0, 24, 30, 37, 50])
     func pill(menuBar: Double) {
         let geometry = NotchGeometry(on: screen(menuBar: menuBar, isBuiltIn: false)), island = geometry.islandRect
         let bar = menuBar > 0 ? menuBar : NSStatusBar.system.thickness
-        #expect(island.height == geometry.circleDiameter)
-        #expect(island.minY > 0 && abs(island.midY - bar / 2) < 0.01, "clear of the edge, level with the menu bar")
+        #expect(island.height == 36 && geometry.circleDiameter == 36)
+        #expect(island.minY == 3 || island.minY > 3 && island.midY == bar / 2, "in the middle of a menu bar with room for it")
+        #expect(island.maxY <= max(bar, 39))
         #expect(abs(geometry.panelFrame.minX + island.midX - -960) <= 0.5, "in the middle of its own display")
         #expect(geometry.panelFrame.maxY == 1180)
         #expect(geometry.slotCenter(side: .left, rank: 0).y == island.midY)

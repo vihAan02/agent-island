@@ -43,7 +43,7 @@ enum IslandLayout {
         return model.bubbles.compactMap { bubble in
             guard let side = bubble.side, !bubble.motion.isHidden(at: now) else { return nil }
             var layout = CircleLayout(session: bubble.session, side: side, rank: bubble.rank, center: .zero,
-                                      diameter: geometry.circleDiameter, progress: 1, swell: bubble.motion.swell.value(at: now))
+                                      diameter: model.flight?.circleDiameter ?? geometry.circleDiameter, progress: 1, swell: bubble.motion.swell.value(at: now))
             let held = model.press.flatMap { $0.id == bubble.id ? $0.center : nil }
             let rest = bubble.motion.restingPlace, place = held ?? bubble.motion.place(at: now)
             layout.travel = smoothstep(hypot(place.x - rest.x, place.y - rest.y), from: 1, to: 16)

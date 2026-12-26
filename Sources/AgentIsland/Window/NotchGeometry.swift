@@ -9,6 +9,8 @@ import SwiftUI
 /// At a side of the screen it is a pill standing on end, no wider than one of its circles,
 /// which line up above and below it.
 ///
+/// Every pill is as thick as every other, and as the circles beside it.
+///
 /// The overlay window is only as wide as the island needs, and everything here is in
 /// panel coordinates: origin at the window's top left, y growing downward.
 struct NotchGeometry: Equatable {
@@ -22,11 +24,14 @@ struct NotchGeometry: Equatable {
     static let cardGap: CGFloat = 9
     static let cardMargin: CGFloat = 12
 
+    /// How thick a pill is, wherever it is: about as thick as the one on an iPhone.
+    static let thickness: CGFloat = 36
     /// Between a pill at a side and the edge of the screen: as far, for its size, as the one on
     /// an iPhone is from the top.
     private static let edgeGap: CGFloat = 10
-    /// A circle at a side, where there is no menu bar to fit into.
-    private static let sideDiameter: CGFloat = 28
+    /// Between a pill at the top and the edge, at the least. It is thicker than most menu bars,
+    /// and reaches a few points past them.
+    private static let topGap: CGFloat = 3
 
     var edge = IslandEdge.top
     /// The window at its largest, with a card open, in screen coordinates.
@@ -68,15 +73,15 @@ struct NotchGeometry: Equatable {
         // Level with the menu bar.
         let menuBar = screen.frame.maxY - screen.visibleFrame.maxY, height = menuBar > 0 ? menuBar : NSStatusBar.system.thickness
         // A notch is as tall as the menu bar, and in the real one's proportions. A pill floats
-        // in the middle of it, and is as wide as the meters need.
-        let size = screen.isBuiltIn ? CGSize(width: (height * 185 / 32).rounded(), height: height) : CGSize(width: 150, height: Self.circleDiameter(height))
-        let island = CGRect(x: ((screen.frame.width - size.width) / 2).rounded(), y: (height - size.height) / 2, width: size.width, height: size.height)
+        // just clear of the edge, and is as wide as the meters need.
+        let size = screen.isBuiltIn ? CGSize(width: (height * 185 / 32).rounded(), height: height) : CGSize(width: 150, height: Self.thickness)
+        let island = CGRect(x: ((screen.frame.width - size.width) / 2).rounded(), y: screen.isBuiltIn ? 0 : max(Self.topGap, (height - size.height) / 2), width: size.width, height: size.height)
         self.init(screen: screen.frame, notch: island, form: screen.isBuiltIn ? .drawnNotch : .pill)
     }
 
     /// How far a side's circles go, at most, which makes room for all of them, moved aside for
     /// an open island.
-    private static let sideReach = SideMeters.openSize.height / 2 + CGFloat(maximumPerSide) * (sideDiameter + gap) + 6
+    private static let sideReach = SideMeters.openSize.height / 2 + CGFloat(maximumPerSide) * (thickness + gap) + 6
 
     /// How far along a side the island is with its centre this far down the screen.
     static func along(_ center: CGFloat, on screen: IslandScreen) -> Double {
@@ -97,7 +102,7 @@ struct NotchGeometry: Equatable {
 
     /// Beside the Dock, if that is at the same edge.
     private init(side: IslandEdge, along: Double, on screen: IslandScreen) {
-        let space = screen.visibleFrame, diameter = Self.sideDiameter, island = CGSize(width: diameter, height: SideMeters.length)
+        let space = screen.visibleFrame, diameter = Self.thickness, island = CGSize(width: diameter, height: SideMeters.length)
         let reach = Self.sideReach, center = (reach * 2 >= space.height ? space.height / 2 : reach + (space.height - reach * 2) * min(max(along, 0), 1)).rounded()
         let width = Self.edgeGap + diameter + Self.cardGap + ExpandedCard.size(details: 0).width + Self.cardMargin, height = min(500, space.height)
         let top = min(max(0, center - height / 2), space.height - height).rounded()

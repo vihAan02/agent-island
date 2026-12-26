@@ -13,12 +13,15 @@ struct IslandFlight {
     /// Where it would go if it were let go of now, or where it is going.
     var dock: IslandDock
     var home: NotchGeometry
+    /// How large its circles were when it set off. They go into it as they are, and come out as
+    /// large as they are where it lands.
+    let circleDiameter: CGFloat
 
     /// Sets off from where the island is.
-    init(from rect: CGRect, to dock: IslandDock, home: NotchGeometry, now: Date) {
+    init(from rect: CGRect, to dock: IslandDock, home: NotchGeometry, circleDiameter: CGFloat, now: Date) {
         (x, y) = (SpringMotion(at: rect.midX, now: now), SpringMotion(at: rect.midY, now: now))
         (width, height) = (SpringMotion(at: rect.width, now: now), SpringMotion(at: rect.height, now: now))
-        (self.dock, self.home) = (dock, home)
+        (self.dock, self.home, self.circleDiameter) = (dock, home, circleDiameter)
     }
 
     func rect(at now: Date) -> CGRect {
@@ -34,8 +37,8 @@ struct IslandFlight {
     /// Takes the shape it has at the edge it is over, so it shows where it would go. In the
     /// hand it is a little larger, as an iPhone's is under a finger.
     mutating func reshape(isHeld: Bool, now: Date) {
-        // Nothing the size of a notch is any good to carry around.
-        let size = isHeld ? CGSize(width: min(target.width, 126) + 4, height: min(target.height, home.isVertical ? .infinity : 28) + 4) : target.size
+        // Nothing the size of a notch is any good to carry around, so that becomes a pill too.
+        let size = isHeld ? CGSize(width: min(target.width, 126) + 4, height: (home.isVertical ? target.height : NotchGeometry.thickness) + 4) : target.size
         width.retarget(to: size.width, at: now, tuning: .cardOpen)
         height.retarget(to: size.height, at: now, tuning: .cardOpen)
     }

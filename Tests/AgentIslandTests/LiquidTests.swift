@@ -118,7 +118,7 @@ struct LiquidTests {
         let notch = geometry.covering(CGRect(x: 0, y: 0, width: 1512, height: 982)), real = notch.islandRect
         var joined = 0
         for y in stride(from: 16.0, through: 76, by: 6) {
-            let island = CGRect(x: x - 65, y: y - 16, width: 130, height: 32)
+            let island = CGRect(x: x - 65, y: y - 20, width: 130, height: 40)
             let shape = LiquidShape(geometry: notch, circles: [], card: nil, flight: FlightFrame(rect: island, notch: notch))
             guard !shape.necks.isEmpty else { continue }
             joined += 1

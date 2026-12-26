@@ -95,7 +95,7 @@ extension IslandModel {
         // An open card pours back into the island, and its meters go along.
         let start = islandOnDesktop(at: now)
         if self.flight == nil { expand(nil, now: now) }
-        var flight = self.flight ?? IslandFlight(from: start, to: dock, home: home, now: now)
+        var flight = self.flight ?? IslandFlight(from: start, to: dock, home: home, circleDiameter: geometry.circleDiameter, now: now)
         (flight.dock, flight.home) = (dock, home)
         self.flight = flight
         notchPassed = screen.notch == nil ? nil : NotchGeometry(on: screen).covering(screen.frame)
