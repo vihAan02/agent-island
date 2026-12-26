@@ -68,7 +68,7 @@ New circles land next to the notch on the left and push the others outward. When
 
 **At a side of the screen.** Drag the island itself to the left or right edge, and it lives there from then on. It pulls out of the notch like a circle does, takes its circles along, and stands on end as it gets near a side. Drag it back to the top to have the notch again, or on to another display to keep it there. The window's Island page, under Position, and the menu bar menu have the same choice.
 
-At a side it is a small pill, no wider than one circle, with the agents' circles above and below it.
+At a side it is a small pill, a little wider than one circle, with the agents' circles above and below it.
 - It always shows the three meters as rings: **5** for the 5 hours, **W** for the week, and **C** for the context of the agent whose card you opened last, or else of the one that was busy last.
 - **Click a ring** and the island opens into bars with their names and figures, and that meter says more. The circles move aside for it. Click the meter again, or anywhere else, to close it.
 - **Click a circle** and its card opens beside it. The card and the island are never open at the same time.

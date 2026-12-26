@@ -292,7 +292,10 @@ struct FlightTests {
 
     @Test("Circles go into it as large as they were, and come out as large as they are there", arguments: [IslandEdge.top, .right])
     func circlesKeepTheirSize(edge: IslandEdge) throws {
-        let model = try island(IslandDock(edge: edge)), from = place(model, at: 3), old = model.geometry.circleDiameter
+        // A taller notch, whose circles are larger than a pill's.
+        var mac = mac
+        (mac.notch, mac.visibleFrame) = (CGRect(x: 663.5, y: 0, width: 185, height: 37), CGRect(x: 0, y: 0, width: 1512, height: 945))
+        let model = try island(IslandDock(edge: edge), displays: [mac]), from = place(model, at: 3), old = model.geometry.circleDiameter
         let grip = CGPoint(x: from.midX, y: from.midY), end = edge == .top ? CGPoint(x: 1420, y: -500) : CGPoint(x: 756, y: -940)
         model.grabBegan(at: grip, now: at(3))
         var seen = 0
