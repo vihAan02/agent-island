@@ -403,6 +403,7 @@ enum DevTools {
         })
         geometry = notched
         await film(to: directory)
+        await passing(to: directory)
         await write("details", columns: 3, [
             ("a question", await card(details: true, [], ask: .questions(questions)) { $0.activity["claude:c"] = timeline }),
             ("a plan", await card(details: true, [], ask: .plan(plan)) { $0.activity["claude:c"] = timeline }),
@@ -485,6 +486,57 @@ enum DevTools {
             context.draw(picture, in: CGRect(x: place.minX / 2, y: place.minY / 2, width: place.width / 2, height: place.height / 2))
             save(context.makeImage(), to: String(format: "%@/film-%03d.png", directory, frame), says: false)
         }
+    }
+
+    /// The island carried around right under the notch, and let go of there. A light menu bar
+    /// shows every edge, and as in a recording of the screen, there is no real notch in it.
+    private static func passing(to directory: String) async {
+        guard isWanted("passing") else { return }
+        let suite = "passing-\(getpid())", start = Date(), size = CGSize(width: 1512, height: 982)
+        guard let defaults = UserDefaults(suiteName: suite) else { return }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let screen = IslandScreen(frame: CGRect(origin: .zero, size: size), visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 950),
+                                  notch: CGRect(x: 663.5, y: 0, width: 185, height: 32), isBuiltIn: true)
+        /// Held still at one point, or let go of there and drawn a moment later.
+        func scene(_ x: CGFloat, _ y: CGFloat, letGo delay: Double? = nil) async -> CGImage? {
+            let model = IslandModel(settings: IslandSettings(defaults: defaults))
+            model.settings.dock = IslandDock()
+            model.screens = { [screen] }
+            model.geometry = NotchGeometry(on: screen)
+            model.handle(["a", "b", "c"].map { hook($0, .userPromptSubmit) }, now: start)
+            let view = IslandView(model: model), window = NotchPanel(), end = CGPoint(x: x, y: y - size.height)
+            window.contentView = view
+            view.link?.invalidate()
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil) }
+            model.grabBegan(at: CGPoint(x: 756, y: 16 - size.height), now: start.addingTimeInterval(3))
+            for step in 1...10 { model.grabMoved(to: end, now: start.addingTimeInterval(3 + Double(step) / 5)) }
+            var now = start.addingTimeInterval(5)
+            if let delay {
+                model.grabEnded(at: end, now: now)
+                now += delay
+                model.landIsland(at: now)
+            }
+            let place = model.isAnythingOut ? model.geometry.panelFrame : model.geometry.compactFrame
+            window.setFrame(place.offsetBy(dx: -8000, dy: 0), display: false)
+            view.draw(at: now, scale: 2)
+            guard let picture = await photograph(window), let context = CGContext(data: nil, width: 760, height: 220, bitsPerComponent: 8, bytesPerRow: 0,
+                                                                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.setFillColor(CGColor(gray: 0.45, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 760, height: 220))
+            context.setFillColor(CGColor(gray: 0.97, alpha: 1))
+            context.fill(CGRect(x: 0, y: 220 - 66, width: 760, height: 66))
+            context.draw(picture, in: CGRect(x: (place.minX - 566) * 2, y: 220 - (size.height - place.minY) * 2, width: place.width * 2, height: place.height * 2))
+            return context.makeImage()
+        }
+        var scenes: [(String, CGImage?)] = []
+        for (x, y) in [(756.0, 90.0), (756, 70), (715, 56), (700, 40), (735, 36), (756, 22), (800, 40), (830, 62), (860, 30)] {
+            scenes.append(("held at \(Int(x)), \(Int(y))", await scene(x, y)))
+        }
+        for delay in [0.05, 0.1, 0.15, 0.2, 0.3, 0.45] { scenes.append(("let go at 700, 60, after \(delay)s", await scene(700, 60, letGo: delay))) }
+        let renderer = ImageRenderer(content: Sheet(columns: 3, backdrop: Color(white: 0.17), scenes: scenes))
+        renderer.scale = 2
+        save(renderer.cgImage, to: "\(directory)/passing.png")
     }
 
     /// Every menu bar icon, as it is in the menu bar right now, not drawn anew.
