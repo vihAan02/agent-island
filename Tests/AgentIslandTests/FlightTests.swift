@@ -204,8 +204,9 @@ struct FlightTests {
             #expect(CGRect(origin: .zero, size: mac.frame.size).contains(shape.frame))
             return shape
         }
-        #expect(try !liquid(50, 3.6).necks.isEmpty)
-        #expect(try liquid(200, 4.6).necks.isEmpty)
+        let near = try liquid(50, 3.6), far = try liquid(200, 4.6)
+        #expect(!near.necks.isEmpty && near.passedOpacity == 1, "the whole notch is there to pull out of")
+        #expect(far.necks.isEmpty && far.passedOpacity == 0 && far.frame.height < 120, "and no more is drawn than there has to be")
     }
 
     @Test("An open card pours back into it when it is picked up, without a jump", arguments: [IslandEdge.top, .right, .left])

@@ -216,7 +216,9 @@ struct FlightFrame: Equatable {
     var rect: CGRect
     /// The real notch, if that display has one.
     var notch: NotchGeometry?
+}
 
+extension FlightFrame {
     @MainActor
     init?(of model: IslandModel, at now: Date) {
         guard let flight = model.flight else { return nil }

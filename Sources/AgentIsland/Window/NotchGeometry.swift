@@ -135,25 +135,37 @@ struct NotchGeometry: Equatable {
     /// The outline of the notch, as macOS itself has it for a MacBook Pro: bottom corners
     /// that curve over 14.4 points, and a flare where the sides meet the top of the screen.
     /// It scales with the display.
-    private func notch(hanging extra: CGFloat) -> Path {
+    private func notch(hanging extra: CGFloat, flares: Bool = true) -> Path {
         let (left, right, bottom, unit) = (islandRect.minX, islandRect.maxX, islandRect.maxY + extra, islandRect.height / 32)
         return Path { path in
             // Down one side and up the other: `x` measures inwards from each wall.
             func point(_ side: CGFloat, _ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: side + (side == left ? x : -x) * unit, y: y) }
             func up(_ y: CGFloat) -> CGFloat { bottom - y * unit }
-            path.move(to: point(left, -6.81, 0))
-            path.addCurve(to: point(left, 0, 6.82 * unit), control1: point(left, -1.53, 0), control2: point(left, 0, 1.53 * unit))
+            if flares {
+                path.move(to: point(left, -6.81, 0))
+                path.addCurve(to: point(left, 0, 6.82 * unit), control1: point(left, -1.53, 0), control2: point(left, 0, 1.53 * unit))
+            } else {
+                path.move(to: point(left, 0, -30))
+            }
             path.addLine(to: point(left, 0, up(14.43)))
             path.addCurve(to: point(left, 3.02, up(3.01)), control1: point(left, 0, up(9.88)), control2: point(left, -0.2, up(6.23)))
             path.addCurve(to: point(left, 14.44, bottom), control1: point(left, 6.24, up(-0.2)), control2: point(left, 9.88, bottom))
             path.addLine(to: point(right, 14.44, bottom))
             path.addCurve(to: point(right, 3.02, up(3.01)), control1: point(right, 9.88, bottom), control2: point(right, 6.24, up(-0.2)))
             path.addCurve(to: point(right, 0, up(14.43)), control1: point(right, -0.2, up(6.23)), control2: point(right, 0, up(9.88)))
-            path.addLine(to: point(right, 0, 6.82 * unit))
-            path.addCurve(to: point(right, -6.81, 0), control1: point(right, 0, 1.53 * unit), control2: point(right, -1.53, 0))
+            if flares {
+                path.addLine(to: point(right, 0, 6.82 * unit))
+                path.addCurve(to: point(right, -6.81, 0), control1: point(right, 0, 1.53 * unit), control2: point(right, -1.53, 0))
+            } else {
+                path.addLine(to: point(right, 0, -30))
+            }
             path.closeSubpath()
         }
     }
+
+    /// What liquid runs into: the notch going on up into the bezel, which is as black. It has no
+    /// hollow corners, which would fill up and stick out beside the notch.
+    func wall(hanging extra: CGFloat = 0) -> Path { form == .pill ? pill(hanging: extra) : notch(hanging: extra, flares: false) }
 
     /// The window with nothing open: just the strip the circles live in.
     var compactFrame: CGRect {

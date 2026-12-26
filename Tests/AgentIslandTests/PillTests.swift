@@ -52,7 +52,7 @@ struct PillTests {
         let hidden = CGRect(origin: geometry.slotOrigin(side: .left), size: .zero).insetBy(dx: -geometry.circleDiameter / 2, dy: -geometry.circleDiameter / 2)
         #expect(geometry.islandRect.contains(hidden), "it starts out of sight")
         #expect(!shape(0.12).necks.isEmpty)
-        #expect(shape(0.12).necks.allSatisfy { $0.bodies.boundingRect.minY >= 0 })
+        #expect(shape(0.12).necks.flatMap(\.bodies).allSatisfy { $0.boundingRect.minY >= 0 })
         #expect(shape(3).necks.isEmpty)
     }
 }

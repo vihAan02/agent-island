@@ -15,7 +15,8 @@ struct LiquidShape: Equatable {
     }
     /// Two bodies running together, by as much as one of them flows.
     struct Neck: Equatable {
-        var bodies: Path
+        /// Drawn one after the other: in a single path, two that overlap could cancel out.
+        var bodies: [Path]
         var bounds: CGRect
         /// 1 is as liquid as it gets. The neck thins out on the way down to 0.
         var fluidity: Double
@@ -24,6 +25,10 @@ struct LiquidShape: Equatable {
     /// As much of the window as there is anything to draw in.
     var frame = CGRect.zero
     var notch = Path()
+    /// The real notch, while the island is on its way near it. That is black whatever is drawn, but
+    /// a neck needs all of it to end at, and pictures of the screen don't have it.
+    var passed = Path()
+    var passedOpacity = 0.0
     var circles: [CGRect] = []
     var card: Body?
     var necks: [Neck] = []
@@ -39,27 +44,33 @@ struct LiquidShape: Equatable {
         circles = layouts.map { Self.round($0.rect) }
         self.card = card.map { Body(rect: Self.round($0.visible), cornerRadius: $0.cornerRadius) }
         // At a side the island itself grows. At the top, the meters hang from it.
-        let isAlone = geometry.isVertical || flight != nil
+        let isAlone = geometry.isVertical || flight != nil, hanging = ((meters?.visible.height ?? 0) * 4).rounded() / 4
         let island = isAlone ? Self.round(flight?.rect ?? meters?.visible ?? geometry.islandRect) : geometry.islandRect
         if isAlone {
             notch = NotchGeometry.pill(island)
             let bodies = circles + [self.card?.rect].compactMap(\.self)
             // Never past the window, which would push everything in it aside.
-            frame = bodies.reduce(island) { $0.union($1) }.insetBy(dx: flight == nil ? -12 : -30, dy: flight == nil ? -12 : -30).integral
-                .intersection(CGRect(origin: .zero, size: geometry.panelFrame.size))
+            frame = bodies.reduce(island) { $0.union($1) }.insetBy(dx: flight == nil ? -12 : -30, dy: flight == nil ? -12 : -30)
+            if let real = flight?.notch {
+                // It fades in before a neck can reach it.
+                let gap = hypot(max(0, island.minX - real.islandRect.maxX, real.islandRect.minX - island.maxX),
+                                max(0, island.minY - real.islandRect.maxY, real.islandRect.minY - island.maxY))
+                passedOpacity = 1 - smoothstep(gap, from: 3 * Self.blur, to: 8 * Self.blur)
+                if passedOpacity > 0 {
+                    passed = real.outline()
+                    frame = frame.union(passed.boundingRect)
+                }
+            }
+            frame = frame.integral.intersection(CGRect(origin: .zero, size: geometry.panelFrame.size))
         } else {
-            notch = geometry.outline(hanging: ((meters?.visible.height ?? 0) * 4).rounded() / 4)
+            notch = geometry.outline(hanging: hanging)
             // Only as tall as it needs to be.
             let height = max(geometry.islandRect.maxY + 16, (card?.visible.maxY ?? 0) + 8, (meters?.visible.maxY ?? 0) + 8).rounded()
             frame = CGRect(x: 0, y: 0, width: geometry.panelFrame.width, height: height)
         }
-        var wall = notch
-        if let real = flight?.notch {
-            // It pulls out of the notch like a circle does, and runs back into it.
-            join(notch, island, Self.wall(real.outline(), real), real.islandRect, 1)
-        } else if geometry.form != .pill, flight == nil {
-            wall = Self.wall(notch, geometry)
-        }
+        let wall = isAlone ? notch : geometry.wall(hanging: hanging)
+        // It pulls out of the notch like a circle does, and runs back into it.
+        if let real = flight?.notch { join(notch, island, real.wall(), real.islandRect, 1) }
         for (index, circle) in layouts.enumerated() {
             let rect = circles[index], disc = Path(ellipseIn: rect)
             join(disc, rect, wall, island, circle.fluidity)
@@ -71,21 +82,11 @@ struct LiquidShape: Equatable {
         if let card, let meters, let body = self.card { join(body.path, body.rect, wall, meters.visible, card.crossing) }
     }
 
-    /// The bezel above the screen is as black as the notch, and flows with it.
-    private static func wall(_ notch: Path, _ geometry: NotchGeometry) -> Path {
-        let top = geometry.islandRect.insetBy(dx: -6, dy: 0)
-        var wall = notch
-        wall.addRect(CGRect(x: top.minX, y: -30, width: top.width, height: 30))
-        return wall
-    }
-
     /// Adds a neck between two bodies, if they flow and are near enough. It is only drawn
     /// around the first.
     private mutating func join(_ body: Path, _ rect: CGRect, _ other: Path, _ otherRect: CGRect, _ fluidity: Double) {
         guard fluidity > 0.02, rect.insetBy(dx: -2 * Self.blur, dy: -2 * Self.blur).intersects(otherRect) else { return }
-        var bodies = other
-        bodies.addPath(body)
-        necks.append(Neck(bodies: bodies, bounds: rect.insetBy(dx: -3 * Self.blur, dy: -3 * Self.blur), fluidity: fluidity))
+        necks.append(Neck(bodies: [other, body], bounds: rect.insetBy(dx: -3 * Self.blur, dy: -3 * Self.blur), fluidity: fluidity))
     }
 
     private static func round(_ rect: CGRect) -> CGRect {
@@ -110,8 +111,9 @@ struct LiquidLayer: View, @MainActor Equatable {
                 context.clip(to: Path(neck.bounds))
                 context.addFilter(.alphaThreshold(min: 1 - neck.fluidity / 2, color: .black))
                 context.addFilter(.blur(radius: LiquidShape.blur))
-                context.drawLayer { $0.fill(neck.bodies, with: .color(.black)) }
+                context.drawLayer { layer in neck.bodies.forEach { layer.fill($0, with: .color(.black)) } }
             }
+            if shape.passedOpacity > 0 { context.fill(shape.passed, with: .color(.black.opacity(shape.passedOpacity))) }
             context.fill(shape.notch, with: .color(.black))
             shape.circles.forEach { context.fill(Path(ellipseIn: $0), with: .color(.black)) }
             if let card = shape.card { context.fill(card.path, with: .color(.black)) }

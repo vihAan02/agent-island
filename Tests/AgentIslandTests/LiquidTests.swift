@@ -112,13 +112,60 @@ struct LiquidTests {
         #expect(abs(Double(thinnest) / 2 / circle.diameter - share) < 0.15, "\(Double(thinnest) / 2) points")
     }
 
+    @Test("Carried past the notch, the island leaves it whole, and only ever adds black between the two",
+          arguments: [610.0, 640, 665, 690, 715, 756, 800, 830, 860, 900])
+    func passesTheNotch(x: Double) throws {
+        let notch = geometry.covering(CGRect(x: 0, y: 0, width: 1512, height: 982)), real = notch.islandRect
+        var joined = 0
+        for y in stride(from: 16.0, through: 76, by: 6) {
+            let island = CGRect(x: x - 65, y: y - 16, width: 130, height: 32)
+            let shape = LiquidShape(geometry: notch, circles: [], card: nil, flight: FlightFrame(rect: island, notch: notch))
+            guard !shape.necks.isEmpty else { continue }
+            joined += 1
+            let drawn = try pixels(shape), bodies = raster([notch.outline(), NotchGeometry.pill(island)], in: shape.frame)
+            try #require(drawn.width == bodies.width && drawn.height == bodies.height)
+            // What is not as the two bodies on their own have it.
+            var holes: [CGPoint] = [], added: [CGPoint] = []
+            for row in stride(from: 0, to: drawn.height, by: 2) {
+                for column in stride(from: 0, to: drawn.width, by: 2) {
+                    let now = drawn.alpha(column, row), was = bodies.alpha(column, row)
+                    guard abs(now - was) > 60 else { continue }
+                    let point = CGPoint(x: shape.frame.minX + Double(column) / 2, y: shape.frame.minY + Double(row) / 2)
+                    if now < was { holes.append(point) } else { added.append(point) }
+                }
+            }
+            #expect(holes.isEmpty, "with the island at \(x), \(y)")
+            // The soft edge of the island itself aside.
+            let gap = island.insetBy(dx: -16, dy: -16).intersection(real.insetBy(dx: -16, dy: -16)), edge = island.insetBy(dx: -1, dy: -1)
+            let spilled = added.filter { !gap.contains($0) && !edge.contains($0) }
+            #expect(spilled.isEmpty, "with the island at \(x), \(y)")
+        }
+        #expect(joined > 4)
+    }
+
+    /// Shapes on their own, as `LiquidLayer` would have them.
+    private func raster(_ paths: [Path], in frame: CGRect) -> Pixels {
+        let (width, height) = (Int(frame.width * 2), Int(frame.height * 2))
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let context = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.translateBy(x: 0, y: CGFloat(height))
+        context?.scaleBy(x: 2, y: -2)
+        context?.translateBy(x: -frame.minX, y: -frame.minY)
+        for path in paths {
+            context?.addPath(path.cgPath)
+            context?.fillPath()
+        }
+        return Pixels(width: width, height: height, bytes: bytes)
+    }
+
     private struct Pixels {
         var width: Int, height: Int, bytes: [UInt8]
         func alpha(_ x: Int, _ y: Int) -> Int { Int(bytes[(y * width + x) * 4 + 3]) }
     }
 
     private func pixels(_ shape: LiquidShape) throws -> Pixels {
-        let renderer = ImageRenderer(content: LiquidLayer(shape: shape))
+        let renderer = ImageRenderer(content: LiquidLayer(shape: shape).offset(x: -shape.frame.minX, y: -shape.frame.minY))
         renderer.scale = 2
         let image = try #require(renderer.cgImage)
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
