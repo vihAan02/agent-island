@@ -290,6 +290,27 @@ struct FlightTests {
         }
     }
 
+    @Test("Circles go into it as large as they were, and come out as large as they are there", arguments: [IslandEdge.top, .right])
+    func circlesKeepTheirSize(edge: IslandEdge) throws {
+        let model = try island(IslandDock(edge: edge)), from = place(model, at: 3), old = model.geometry.circleDiameter
+        let grip = CGPoint(x: from.midX, y: from.midY), end = edge == .top ? CGPoint(x: 1420, y: -500) : CGPoint(x: 756, y: -940)
+        model.grabBegan(at: grip, now: at(3))
+        var seen = 0
+        for frame in 1...12 {
+            let time = 3 + Double(frame) / 60, share = Double(frame) / 12
+            model.grabMoved(to: CGPoint(x: grip.x + (end.x - grip.x) * share, y: grip.y + (end.y - grip.y) * share), now: at(time))
+            let circles = IslandLayout.circles(of: model, at: at(time))
+            #expect(circles.allSatisfy { $0.diameter == old }, "\(edge), frame \(frame)")
+            if model.geometry.edge != edge { seen += circles.count }
+        }
+        #expect(seen > 0, "some are still on their way in when it is over another edge")
+        model.grabEnded(at: end, now: at(3.2))
+        land(model, from: 3.2)
+        let out = IslandLayout.circles(of: model, at: at(9))
+        #expect(model.geometry.edge != edge && !out.isEmpty && model.geometry.circleDiameter != old)
+        #expect(out.allSatisfy { $0.diameter == model.geometry.circleDiameter })
+    }
+
     @Test("Held still before it is let go, it is put down and not thrown")
     func putDown() throws {
         let model = try island()

@@ -13,12 +13,15 @@ struct IslandFlight {
     /// Where it would go if it were let go of now, or where it is going.
     var dock: IslandDock
     var home: NotchGeometry
+    /// How large its circles were when it set off. They go into it as they are, and come out as
+    /// large as they are where it lands.
+    let circleDiameter: CGFloat
 
     /// Sets off from where the island is.
-    init(from rect: CGRect, to dock: IslandDock, home: NotchGeometry, now: Date) {
+    init(from rect: CGRect, to dock: IslandDock, home: NotchGeometry, circleDiameter: CGFloat, now: Date) {
         (x, y) = (SpringMotion(at: rect.midX, now: now), SpringMotion(at: rect.midY, now: now))
         (width, height) = (SpringMotion(at: rect.width, now: now), SpringMotion(at: rect.height, now: now))
-        (self.dock, self.home) = (dock, home)
+        (self.dock, self.home, self.circleDiameter) = (dock, home, circleDiameter)
     }
 
     func rect(at now: Date) -> CGRect {
