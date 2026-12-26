@@ -30,7 +30,7 @@ struct SideTests {
     @Test("It is as wide as a circle, stands on end, and is smaller than the notch", arguments: [IslandEdge.left, .right])
     func size(edge: IslandEdge) {
         let geometry = NotchGeometry(IslandDock(edge: edge), on: screen), island = geometry.islandRect
-        #expect(island.width == geometry.circleDiameter)
+        #expect(island.width == 36 && geometry.circleDiameter == 36, "as thick as every other pill")
         #expect(island.height > 2 * island.width && island.width * island.height < 185 * 32)
         let onScreen = island.offsetBy(dx: geometry.panelFrame.minX, dy: 0)
         #expect(edge == .left ? onScreen.minX == 10 : onScreen.maxX == 1502, "just clear of its edge")

@@ -7,7 +7,7 @@ struct SideMeters: View {
     let model: IslandModel
     let meters: MetersFrame
 
-    private nonisolated static let ring: CGFloat = 20, inset: CGFloat = 4, gap: CGFloat = 8
+    private nonisolated static let inset: CGFloat = 4, ring = NotchGeometry.thickness - 2 * inset, gap: CGFloat = 8
     private nonisolated static let margin: CGFloat = 9
 
     /// How long the island is with the rings in it. The outer two sit in its round ends.

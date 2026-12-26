@@ -277,6 +277,19 @@ struct FlightTests {
         #expect(model.press == nil)
     }
 
+    @Test("In the hand it is a touch thicker than it is anywhere it can go", arguments: [IslandEdge.top, .left, .right])
+    func thicknessInHand(edge: IslandEdge) throws {
+        for display in [mac, other] {
+            let model = try island(IslandDock(edge: edge, display: display.id), displays: [mac, other]), from = place(model, at: 3), screen = display.desktopFrame
+            let over = CGPoint(x: edge == .top ? screen.midX : edge == .left ? screen.minX + 80 : screen.maxX - 80, y: edge == .top ? screen.minY + 80 : screen.midY)
+            model.grabBegan(at: CGPoint(x: from.midX, y: from.midY), now: at(3))
+            model.grabMoved(to: over, now: at(3.1))
+            let held = place(model, at: 6)
+            #expect(model.flight?.dock.edge == edge)
+            #expect(abs(min(held.width, held.height) - 40) < 0.1 && max(held.width, held.height) > 100, "\(display.id): \(held.size)")
+        }
+    }
+
     @Test("Held still before it is let go, it is put down and not thrown")
     func putDown() throws {
         let model = try island()
