@@ -69,7 +69,7 @@ struct FlightTests {
         #expect(took < 1)
 
         #expect(model.geometry.edge == edge && model.geometry == NotchGeometry(model.settings.dock, on: mac))
-        #expect(model.settings.dock.display == "mac")
+        #expect(model.settings.dock.display == nil, "on the same display, so that is still automatic")
         #expect(abs(place(model, at: 6).midY - (point.y - 982)) < 1, "at the height it was let go")
         #expect(model.bubbles.allSatisfy { $0.motion.isOut })
         #expect(!model.isAnythingOut)
@@ -102,6 +102,54 @@ struct FlightTests {
         model.screens = { [mac, other] in [mac, other] }
         model.placeIsland(now: at(11))
         #expect(model.geometry.panelFrame.minX == 1512)
+    }
+
+    @Test("At a side it lands where it was let go, whichever part of it is held", arguments: [-0.45, -0.2, 0, 0.45])
+    func landsUnderThePointer(hold: Double) throws {
+        let model = try island(IslandDock(edge: .right)), before = place(model, at: 3)
+        func grip(_ rect: CGRect) -> CGPoint { CGPoint(x: rect.midX, y: rect.midY + rect.height * hold) }
+        // A click whose pointer slips a little.
+        model.grabBegan(at: grip(before), now: at(3))
+        model.grabMoved(to: CGPoint(x: grip(before).x - 5, y: grip(before).y), now: at(3.1))
+        model.grabEnded(at: CGPoint(x: grip(before).x - 5, y: grip(before).y), now: at(3.4))
+        land(model, from: 3.4)
+        #expect(abs(place(model, at: 7).midY - before.midY) < 3)
+
+        // And one all the way across.
+        let end = CGPoint(x: 60, y: -600), start = grip(place(model, at: 7))
+        model.grabBegan(at: start, now: at(7))
+        for step in 1...20 { model.grabMoved(to: CGPoint(x: start.x + (end.x - start.x) * Double(step) / 20, y: start.y + (end.y - start.y) * Double(step) / 20), now: at(7 + Double(step) / 40)) }
+        model.grabMoved(to: end, now: at(8.5))
+        let held = place(model, at: 8.5)
+        model.grabEnded(at: end, now: at(8.5))
+        land(model, from: 8.5)
+        #expect(model.geometry.edge == .left && abs(place(model, at: 12).midY - held.midY) < 1, "right where it was in the hand")
+        #expect(abs(grip(place(model, at: 12)).y - end.y) < 3)
+    }
+
+    @Test("A drag that stays on one display does not change which display it belongs to")
+    func keepsItsDisplay() throws {
+        // Its own is unplugged for now.
+        let model = try island(IslandDock(display: "other"))
+        #expect(model.geometry.form == .realNotch)
+        drag(model, to: CGPoint(x: 1430, y: 400))
+        land(model, from: 3.8)
+        #expect(model.geometry.edge == .right && model.geometry.panelFrame.maxX == mac.frame.maxX)
+        #expect(model.settings.dock.edge == .right && model.settings.dock.display == "other")
+        model.screens = { [mac, other] in [mac, other] }
+        model.placeIsland(now: at(8))
+        #expect(model.geometry.panelFrame.maxX == other.frame.maxX, "back with it")
+
+        // Off to another one, it belongs there.
+        drag(model, to: CGPoint(x: 60, y: 400), from: 9)
+        land(model, from: 9.8)
+        #expect(model.settings.dock.display == "mac" && model.geometry.panelFrame.minX == 0)
+    }
+
+    @Test("The main display is the one with the menu bar, wherever the user is typing")
+    func mainDisplay() {
+        // macOS measures every other display from that one.
+        #expect(IslandScreen.all[0].frame.origin == .zero)
     }
 
     @Test("It never jumps: not when it is picked up, nor let go, nor when it lands")
@@ -185,7 +233,7 @@ struct FlightTests {
     @Test("The edge under it is the nearest one, and it takes a clear lead to change")
     func nearest() {
         func edge(_ x: CGFloat, _ y: CGFloat, _ current: IslandEdge = .top) -> IslandEdge {
-            IslandDock(nearest: CGPoint(x: x, y: y - 982), on: mac, keeping: IslandDock(edge: current)).edge
+            IslandDock(nearest: CGPoint(x: x, y: y - 982), middle: y - 982, on: mac, keeping: IslandDock(edge: current)).edge
         }
         #expect(edge(756, 100) == .top && edge(100, 500) == .left && edge(1400, 500) == .right)
         #expect(edge(300, 310, .top) == .top && edge(300, 310, .left) == .left)

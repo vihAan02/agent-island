@@ -34,11 +34,14 @@ struct IslandFlight {
 
     private var target: CGRect { home.islandRect.offsetBy(dx: home.origin.x, dy: home.origin.y) }
 
+    /// How much larger it is in the hand.
+    static let swelling: CGFloat = 4
+
     /// Takes the shape it has at the edge it is over, so it shows where it would go. In the
     /// hand it is a little larger, as an iPhone's is under a finger.
     mutating func reshape(isHeld: Bool, now: Date) {
         // Nothing the size of a notch is any good to carry around, so that becomes a pill too.
-        let size = isHeld ? CGSize(width: min(target.width, 126) + 4, height: (home.isVertical ? target.height : NotchGeometry.thickness) + 4) : target.size
+        let size = isHeld ? CGSize(width: min(target.width, 126) + Self.swelling, height: (home.isVertical ? target.height : NotchGeometry.thickness) + Self.swelling) : target.size
         width.retarget(to: size.width, at: now, tuning: .cardOpen)
         height.retarget(to: size.height, at: now, tuning: .cardOpen)
     }
