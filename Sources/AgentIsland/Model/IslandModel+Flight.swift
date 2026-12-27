@@ -35,7 +35,7 @@ extension IslandModel {
         self.grab = grab
         guard flight != nil || hypot(point.x - grab.start.x, point.y - grab.start.y) >= 4 else { return }
 
-        head(for: point, now: now)
+        head(for: point, hold: grab.hold, now: now)
         flight?.reshape(isHeld: true, now: now)
         flight?.carry(to: point, hold: grab.hold)
         onChange()
@@ -50,10 +50,15 @@ extension IslandModel {
         // Held still first, it is put down rather than thrown.
         let velocity = releaseVelocity(grab.samples.filter { now.timeIntervalSince($0.time) <= 0.12 }, share: CGPoint(x: 0.6, y: 0.6))
         // A flick carries on a little way.
-        head(for: CGPoint(x: point.x + velocity.dx * 0.15, y: point.y + velocity.dy * 0.15), from: point, now: now)
+        head(for: CGPoint(x: point.x + velocity.dx * 0.15, y: point.y + velocity.dy * 0.15), from: point, hold: grab.hold, now: now)
         flight?.carry(to: point, hold: grab.hold)
         flight?.release(velocity: velocity, now: now)
-        if let dock = flight?.dock { settings.dock = dock }
+        if var dock = flight?.dock {
+            // Dropped on the display it was on, it stays with the one the user chose: that can be
+            // one that is unplugged for now, or whichever suits best.
+            if dock.display == IslandScreen.chosen(for: settings.dock, among: screens()).id { dock.display = settings.dock.display }
+            settings.dock = dock
+        }
         onChange()
     }
 
@@ -80,12 +85,14 @@ extension IslandModel {
     }
 
     /// Works out where the island goes from a point, on the display that `spot` is on.
-    private func head(for point: CGPoint, from spot: CGPoint? = nil, now: Date) {
+    private func head(for point: CGPoint, from spot: CGPoint? = nil, hold: CGSize, now: Date) {
         let screens = screens(), spot = spot ?? point
         guard let screen = screens.first(where: { $0.desktopFrame.contains(spot) })
                 ?? screens.first(where: { $0.id == flight?.dock.display }) ?? screens.first else { return }
         // It has to be clearly nearer to another edge, or it would dither on the way.
-        let dock = IslandDock(nearest: point, on: screen, keeping: flight?.dock ?? settings.dock)
+        // Its middle is not where the pointer is, unless that is where it is held.
+        let middle = point.y - hold.height * (SideMeters.length + IslandFlight.swelling)
+        let dock = IslandDock(nearest: point, middle: middle, on: screen, keeping: flight?.dock ?? settings.dock)
         fly(to: dock, on: screen, now: now)
     }
 
@@ -136,12 +143,13 @@ extension IslandModel {
 }
 
 extension IslandDock {
-    /// The edge a point on the desktop is nearest to. The bottom is not one of them.
-    init(nearest point: CGPoint, on screen: IslandScreen, keeping current: IslandDock) {
+    /// The edge a point on the desktop is nearest to, with the island's middle at the height of
+    /// `middle`. The bottom is not one of them.
+    init(nearest point: CGPoint, middle: CGFloat, on screen: IslandScreen, keeping current: IslandDock) {
         let frame = screen.desktopFrame
         var distances: [(edge: IslandEdge, distance: CGFloat)] = [(.top, point.y - frame.minY), (.left, point.x - frame.minX), (.right, frame.maxX - point.x)]
         for index in distances.indices where distances[index].edge == current.edge { distances[index].distance -= 30 }
         let edge = distances.min { $0.distance < $1.distance }!.edge
-        self.init(edge: edge, along: edge == .top ? current.along : NotchGeometry.along(point.y - frame.minY, on: screen), display: screen.id.isEmpty ? nil : screen.id)
+        self.init(edge: edge, along: edge == .top ? current.along : NotchGeometry.along(middle - frame.minY, on: screen), display: screen.id.isEmpty ? nil : screen.id)
     }
 }
