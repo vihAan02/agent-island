@@ -9,6 +9,8 @@ extension IslandModel {
 
     /// Unfolds a meter to say more, or folds it up again. One is open at a time.
     func toggleMeter(_ meter: Meter, now: Date = Date()) {
+        // Something else than the pointer can do this too.
+        openedAt = pointer.flatMap { metersRect?.contains($0) == true ? $0 : nil }
         if geometry.isVertical { return toggleIsland(meter, now: now) }
         makeMeterRoom(among: sessions, now: now)
         openMeter = openMeter == meter ? nil : meter
@@ -91,11 +93,18 @@ extension IslandModel {
         return isWorking || limits[.claude] == nil && limitsTries < 3 ? (islandSession, Self.ringsInterval) : nil
     }
 
-    /// Keeps the newest figures for each agent's plan.
-    func note(_ new: UsageLimits?, for kind: AgentKind, now: Date = Date()) {
-        guard let new, new.readAt > limits[kind]?.readAt ?? .distantPast else { return }
+    /// Keeps the newest figures for each agent's plan. False if these are not.
+    @discardableResult
+    func keep(_ new: UsageLimits?, for kind: AgentKind) -> Bool {
+        guard let new, new.readAt > limits[kind]?.readAt ?? .distantPast else { return false }
         limits[kind] = new
         if kind == .claude { limitsTries = 0 }
+        return true
+    }
+
+    /// Keeps them and shows them.
+    func note(_ new: UsageLimits?, for kind: AgentKind, now: Date = Date()) {
+        guard keep(new, for: kind) else { return }
         // An open meter may have more to say now, or less, and the circles make room for that.
         if openMeter != nil { rebuild(now: now) } else { onChange() }
     }

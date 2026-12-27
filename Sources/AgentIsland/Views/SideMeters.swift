@@ -36,7 +36,7 @@ struct SideMeters: View {
                 .allowsHitTesting(model.openMeter == nil)
 
                 if meters.clarity > 0 {
-                    MeterBars(readings: readings, open: model.openMeter, unfolded: meters.unfolded, rooms: meters.rooms, corner: model.geometry.openCorner) { model.toggleMeter($0) }
+                    MeterBars(readings: readings, open: model.openMeter, clicked: model.openedAt == nil ? nil : model.openMeter, unfolded: meters.unfolded, rooms: meters.rooms, corner: model.geometry.openCorner) { model.toggleMeter($0) }
                         .padding(.vertical, MeterBars.margin)
                         .frame(width: meters.full.width, height: meters.full.height, alignment: .top)
                         // The words grow with the island, so they always fit inside it.
