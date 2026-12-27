@@ -17,7 +17,7 @@ struct IslandContent: View, @MainActor Equatable {
                 SideMeters(model: model, meters: meters)
                     .offset(x: meters.visible.minX, y: meters.visible.minY)
             } else if let meters, meters.clarity > 0, let session = model.sessionOnCard(meters.id) {
-                NotchMeters(model: model, session: session, style: meters.style, width: meters.full.width, unfolded: meters.unfolded)
+                NotchMeters(model: model, session: session, style: meters.style, width: meters.full.width, unfolded: meters.unfolded, rooms: meters.rooms)
                     .frame(width: meters.full.width, height: meters.full.height, alignment: .top)
                     .frame(height: meters.visible.height, alignment: .top)
                     .clipped()

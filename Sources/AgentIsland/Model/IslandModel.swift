@@ -87,6 +87,8 @@ final class IslandModel {
     /// The meter under the notch that is unfolded, and how far each of them is.
     var openMeter: Meter?
     @ObservationIgnored var meterOpenness = Meter.allCases.map { _ in SpringMotion(at: 0, now: .distantPast) }
+    /// How much room each of them needs once it is, which changes with what it has to say.
+    @ObservationIgnored var meterRooms = Meter.allCases.map { _ in SpringMotion(at: MeterDetails.height(lines: MeterReading.mostLines), now: .distantPast) }
     @ObservationIgnored var limitsCheckedAt = Date.distantPast
     /// How often that was in a row with nothing to show for it.
     @ObservationIgnored var limitsTries = 0
@@ -251,6 +253,7 @@ final class IslandModel {
         // Places count only the circles showing, so the rest close up around a tucked
         // one. While dragging, the others make room for the drop.
         let showing = out.union(motions.filter { !$0.value.isHidden(at: now) }.keys)
+        makeMeterRoom(among: visible.filter { !$0.isRetiring }, now: now)
 
         bubbles = visible.map { session in
             let id = session.id, side = placement.side(of: id)
@@ -445,7 +448,7 @@ final class IslandModel {
     func isCardMoving(at now: Date) -> Bool {
         if flight != nil { return true }
         let card = cardID == nil ? [] : [cardOpenness, detailsOpenness, cardSide, cardTurn, cardStray]
-        return isAnythingOut && (card + [islandOpenness] + meterOpenness).contains { !$0.isSettled(at: now) }
+        return isAnythingOut && (card + [islandOpenness] + meterOpenness + meterRooms).contains { !$0.isSettled(at: now) }
     }
 
     /// The session a card is about, which can be one that is just leaving.

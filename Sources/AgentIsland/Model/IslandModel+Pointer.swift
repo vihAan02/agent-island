@@ -36,8 +36,9 @@ extension IslandModel {
     /// What hangs from the notch while a card is open, the same way. At a side of the screen,
     /// the island itself.
     var metersRect: CGRect? {
-        if geometry.isVertical { return openMeter == nil ? geometry.islandRect : IslandLayout.openIsland(geometry) }
-        return expandedID == nil ? nil : IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: Meter.allCases.map { $0 == openMeter ? 1 : 0 })
+        let rooms = meterRooms.map(\.to)
+        if geometry.isVertical { return openMeter.map { IslandLayout.openIsland(geometry, room: rooms[$0.rawValue]) } ?? geometry.islandRect }
+        return expandedID == nil ? nil : IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: Meter.allCases.map { $0 == openMeter ? 1 : 0 }, rooms: rooms)
     }
 
     private func isOnCard(_ point: CGPoint) -> Bool {

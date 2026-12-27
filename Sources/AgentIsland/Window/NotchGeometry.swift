@@ -83,7 +83,7 @@ struct NotchGeometry: Equatable {
 
     /// How far a side's circles go, at most, which makes room for all of them, moved aside for
     /// an open island.
-    private static let sideReach = SideMeters.openSize.height / 2 + CGFloat(maximumPerSide) * (pillCircle + gap) + 6
+    private static let sideReach = SideMeters.largestSize.height / 2 + CGFloat(maximumPerSide) * (pillCircle + gap) + 6
 
     /// How far along a side the island is with its centre this far down the screen.
     static func along(_ center: CGFloat, on screen: IslandScreen) -> Double {
@@ -135,8 +135,12 @@ struct NotchGeometry: Equatable {
         return Self.pill(rect)
     }
 
+    private static let openCorner: CGFloat = 22
+    /// How round the island's corners are once it is open.
+    var openCorner: CGFloat { form == .pill ? Self.openCorner : 14.44 * islandRect.height / 32 }
+
     static func pill(_ rect: CGRect) -> Path {
-        Path(roundedRect: rect, cornerRadius: min(rect.width / 2, rect.height / 2, 22), style: .continuous)
+        Path(roundedRect: rect, cornerRadius: min(rect.width / 2, rect.height / 2, openCorner), style: .continuous)
     }
 
     /// The outline of the notch, as macOS itself has it for a MacBook Pro: bottom corners

@@ -231,7 +231,8 @@ struct CardSwitchTests {
         }
         #expect(abs(bottom(6) - model.metersRect!.maxY) < 0.3)
         model.toggleMeter(.week, now: at(6))
-        #expect(bottom(8) > bottom(6) + 30, "further for a meter that is unfolded")
+        #expect(abs(bottom(8) - bottom(6) - MeterDetails.height(lines: 1)) < 0.3, "further for a meter that is unfolded, by what it has to say")
+        #expect(abs(bottom(8) - model.metersRect!.maxY) < 0.3)
         model.expand(nil, now: at(8))
         #expect(abs(bottom(10) - 32) < 0.3)
         model.putAwayClosedCard(at: at(10))
@@ -326,7 +327,7 @@ struct CardSwitchTests {
         #expect(model.openMeter == .context, "a ring beside the one that is a bar")
         try await clicks.send(to: place(.week))
         #expect(model.openMeter == .week)
-        try await clicks.send(to: CGPoint(x: meters.midX, y: meters.minY + 50))
+        try await clicks.send(to: CGPoint(x: meters.midX, y: meters.minY + MeterRings.height + 10))
         #expect(model.openMeter == nil, "on what it says, to roll it up again")
         #expect(model.expandedID == "claude:a", "the card stays")
         #expect(!model.takesClicks(at: CGPoint(x: geometry.islandRect.maxX + 60, y: 60)), "nothing there, so nothing taken")
@@ -338,15 +339,17 @@ struct CardSwitchTests {
         defer { clicks.window.orderOut(nil) }
         try await clicks.openCard("claude:a", meters: .bars)
         let meters = try #require(model.metersRect)
-        /// So far down the bars, which are 18 points each, and 46 more for one that is unfolded.
-        func down(_ y: CGFloat) -> CGPoint { CGPoint(x: meters.midX, y: meters.minY + y) }
-        try await clicks.send(to: down(9))
+        /// So far down the bars, which are 20 points each, and more for one that is unfolded.
+        func down(_ y: CGFloat) -> CGPoint { CGPoint(x: meters.midX, y: meters.minY + MeterBars.overhang + y) }
+        // Nothing is known yet, which is one line for each.
+        let room = MeterDetails.height(lines: 1)
+        try await clicks.send(to: down(10))
         #expect(model.openMeter == .fiveHours)
-        try await clicks.send(to: down(18 + 46 + 9))
+        try await clicks.send(to: down(20 + room + 10))
         #expect(model.openMeter == .week, "the next one, which had moved down")
-        try await clicks.send(to: down(18 + 18 + 46 + 9))
+        try await clicks.send(to: down(20 + 20 + room + 10))
         #expect(model.openMeter == .context)
-        try await clicks.send(to: down(18 + 18 + 18 + 20))
+        try await clicks.send(to: down(20 + 20 + 20 + room / 2))
         #expect(model.openMeter == nil, "on what it says, to fold it up again")
         #expect(model.expandedID == "claude:a", "the card stays")
     }

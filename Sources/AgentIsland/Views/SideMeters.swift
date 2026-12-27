@@ -8,12 +8,13 @@ struct SideMeters: View {
     let meters: MetersFrame
 
     private nonisolated static let inset: CGFloat = 4, ring = NotchGeometry.thickness - 2 * inset, gap: CGFloat = 8
-    private nonisolated static let margin: CGFloat = 9
 
     /// How long the island is with the rings in it. The outer two sit in its round ends.
     nonisolated static let length = CGFloat(Meter.allCases.count) * (ring + gap) - gap + 2 * inset
-    /// The open island, which always has one meter saying more.
-    nonisolated static let openSize = CGSize(width: 185, height: MeterBars.height + MeterDetails.height + 2 * margin)
+    /// The open island, which always has one meter saying more, and needs this much room for it.
+    nonisolated static func openSize(room: CGFloat) -> CGSize { CGSize(width: 185, height: MeterBars.height + room + 2 * MeterBars.margin) }
+    /// That with the most any of them has to say.
+    nonisolated static let largestSize = openSize(room: MeterDetails.height(lines: MeterReading.mostLines))
 
     /// The one a click this far down the island is on.
     nonisolated static func meter(at y: CGFloat) -> Meter {
@@ -21,10 +22,7 @@ struct SideMeters: View {
     }
 
     var body: some View {
-        // The time left runs down while nothing else changes.
-        TimelineView(.periodic(from: .now, by: 20)) { timeline in
-            let session = model.islandSession
-            let readings = Meter.allCases.map { MeterReading($0, session: session, limits: model.limits[session.kind], now: timeline.date) }
+        MeterReadings(model: model, session: model.islandSession) { readings in
             ZStack {
                 VStack(spacing: Self.gap - 2 * MeterRing.reach) {
                     ForEach(Meter.allCases, id: \.self) { meter in
@@ -38,11 +36,11 @@ struct SideMeters: View {
                 .allowsHitTesting(model.openMeter == nil)
 
                 if meters.clarity > 0 {
-                    MeterBars(readings: readings, open: model.openMeter, unfolded: meters.unfolded) { model.toggleMeter($0) }
-                        .padding(.vertical, Self.margin)
-                        .frame(width: Self.openSize.width, height: Self.openSize.height, alignment: .top)
+                    MeterBars(readings: readings, open: model.openMeter, unfolded: meters.unfolded, rooms: meters.rooms, corner: model.geometry.openCorner) { model.toggleMeter($0) }
+                        .padding(.vertical, MeterBars.margin)
+                        .frame(width: meters.full.width, height: meters.full.height, alignment: .top)
                         // The words grow with the island, so they always fit inside it.
-                        .scaleEffect(min(meters.visible.width / Self.openSize.width, meters.visible.height / Self.openSize.height))
+                        .scaleEffect(min(meters.visible.width / meters.full.width, meters.visible.height / meters.full.height))
                         .opacity(meters.clarity)
                         .blur(radius: 6 * (1 - meters.clarity))
                         .allowsHitTesting(model.openMeter != nil)

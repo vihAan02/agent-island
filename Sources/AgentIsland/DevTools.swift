@@ -298,6 +298,11 @@ enum DevTools {
             model.note(UsageLimits(fiveHours: .init(used: 0.25, resetsAt: start.addingTimeInterval(4600), length: UsageLimits.fiveHours),
                                    week: .init(used: 0.4, resetsAt: start.addingTimeInterval(110 * 3600), length: UsageLimits.week), readAt: start), for: .codex)
         }
+        /// The five hours were up long ago, and nobody has looked since.
+        func reset(_ model: IslandModel) {
+            model.limits[.claude]?.fiveHours?.resetsAt = start.addingTimeInterval(-8 * 3600)
+            model.limits[.claude]?.readAt = start.addingTimeInterval(-13 * 3600)
+        }
         func context(_ session: String, _ tokens: Int) -> AgentEvent {
             .claudeTranscript(sessionID: session, signal: .context(ContextUse(tokens: tokens, model: "claude-opus-5-6", size: 1_000_000)), at: start)
         }
@@ -353,6 +358,7 @@ enum DevTools {
             ("working, fairly full", await bars()), ("about to compact", await bars("claude:b")), ("five hours", await bars("claude:a", .fiveHours)),
             ("one week", await bars("claude:a", .week)), ("context", await bars("claude:b", .context)), ("Codex", await bars("codex:x", .context)),
             ("nothing known yet", await bars("claude:a", .week) { $0.limits = [:] }), ("coming down", await bars(after: 0.18)),
+            ("has reset", await bars("claude:a", .fiveHours) { reset($0) }), ("used up", await bars("claude:a", .week) { showUsage($0, claude: (0.42, 1)); $0.limits[.claude]?.week?.used = 1 }),
         ])
         for (name, to, height) in [("switch-side", "claude:b", 170.0), ("switch-across", "codex:x", 170), ("switch-chat", "claude:b", 500)] {
             await write(name, await each([0, 0.06, 0.12, 0.18, 0.24, 0.32, 0.45, 0.8]) { delay in
@@ -381,6 +387,7 @@ enum DevTools {
             ("a card", await usage { $0.expand("claude:a", now: start) }),
             ("a ring open", await usage { $0.expand("claude:a", now: start); $0.toggleMeter(.fiveHours, now: start) }),
             ("bars", await bars()), ("on the other side", await usage { $0.expand("codex:x", now: start) }),
+            ("a bar open", await bars("claude:a", .week)), ("the last one", await bars("claude:a", .context)),
         ])
         await write("pill-emerge", columns: 3, await each([0.08, 0.14, 0.2, 0.26, 0.34, 0.45, 0.6, 0.9, 1.6]) { ("\($0)s", await scene(after: $0, pair([], []))) })
         await write("pill-down", await each([0.06, 0.12, 0.18, 0.24, 0.35, 0.6]) { delay in
@@ -398,6 +405,18 @@ enum DevTools {
         await write("side-open", columns: 8, await each([0, 0.06, 0.12, 0.18, 0.24, 0.32, 0.45, 0.8]) { delay in
             ("\(delay)s", cropped(await usage(after: 2 + delay) { $0.toggleMeter(.week, now: start.addingTimeInterval(2)) }, to: 210))
         })
+        // However much a meter has to say, the box around it fits.
+        func said(_ meter: Meter, _ id: String = "claude:a", _ change: @escaping (IslandModel) -> Void = { _ in }) async -> CGImage? {
+            cropped(await usage { model in
+                change(model)
+                model.lastOpened = id
+                model.toggleMeter(meter, now: start)
+            }, to: 200)
+        }
+        await write("side-boxes", columns: 6, [
+            ("five hours", await said(.fiveHours)), ("has reset", await said(.fiveHours) { reset($0) }), ("not known", await said(.fiveHours) { $0.limits = [:] }),
+            ("one week", await said(.week)), ("context", await said(.context)), ("Codex", await said(.context, "codex:x")),
+        ])
         await write("side-card", columns: 4, await each([0.06, 0.12, 0.18, 0.24, 0.32, 0.45, 0.6, 0.8]) { delay in
             ("\(delay)s", await usage(after: 2 + delay) { $0.expand("claude:a", now: start.addingTimeInterval(2)) })
         })
