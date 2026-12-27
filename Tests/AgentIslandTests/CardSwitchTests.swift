@@ -283,6 +283,23 @@ struct CardSwitchTests {
         #expect(model.limits[.claude] == nil)
     }
 
+    @Test("Codex figures in an old thread that is read again leave its timeline whole")
+    func oldFigures() throws {
+        let model = try island()
+        try click("a", in: model, at: 3)
+        model.toggleMeter(.week, now: at(4))
+        func event(_ hoursAgo: Double, _ kind: CodexEvent.Kind) -> AgentEvent { .codex(CodexEvent(threadID: "old", kind: kind, at: at(-hoursAgo * 3600))) }
+        func said(_ text: String, _ hoursAgo: Double) -> AgentEvent { event(hoursAgo, .message(ActivityItem(kind: .tool, text: text, at: at(-hoursAgo * 3600)))) }
+        func used(_ share: Double, _ hoursAgo: Double) -> AgentEvent {
+            event(hoursAgo, .usage(nil, UsageLimits(week: .init(used: share, length: UsageLimits.week), readAt: at(-hoursAgo * 3600))))
+        }
+        model.handle([event(9, .taskStarted), said("one", 9), used(0.1, 8.9), said("two", 8.8), used(0.2, 8.7), said("three", 8.6), event(8.5, .taskComplete),
+                      event(0, .taskStarted), said("four", 0)], now: start.addingTimeInterval(5))
+        #expect(model.activity["codex:old"]?.map(\.text) == ["one", "two", "three", "four"])
+        #expect(model.limits[.codex]?.week?.used == 0.2)
+        #expect(model.bubbles.contains { $0.id == "codex:old" && $0.motion.isOut })
+    }
+
     @Test("The meters come back as bars when the settings ask for them, with the next card")
     func followsSetting() throws {
         let suite = "test.agentisland.meters", defaults = try #require(UserDefaults(suiteName: suite))
@@ -355,17 +372,70 @@ struct CardSwitchTests {
     }
 }
 
+/// A box with less to say is smaller, and the pointer is then somewhere else on the island, or
+/// outside it.
+@Suite("Clicking a bar twice in the same place")
+@MainActor
+struct SecondClickTests {
+    private nonisolated static let places: [IslandEdge] = [.top, .left, .right]
+
+    /// Three lines about the first of them, and one about the second.
+    @Test("folds it up again, and moving on lets go of that", arguments: places, [(Meter.week, Meter.context), (.fiveHours, .week)])
+    func folds(edge: IslandEdge, meters: (first: Meter, second: Meter)) async throws {
+        let screen = IslandScreen(frame: CGRect(x: 0, y: 0, width: 1512, height: 982), visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 950),
+                                  notch: CGRect(x: 663.5, y: 0, width: 185, height: 32), isBuiltIn: true)
+        let model = IslandModel(settings: IslandSettings()), now = Date()
+        model.geometry = NotchGeometry(IslandDock(edge: edge), on: screen)
+        model.handle([.hook(HookEvent(kind: .claude, name: .userPromptSubmit, sessionID: "a"))], now: now)
+        let window = UsageLimits.Window(used: 0.4, resetsAt: now.addingTimeInterval(7200), length: meters.first == .week ? UsageLimits.week : UsageLimits.fiveHours)
+        model.note(meters.first == .week ? UsageLimits(week: window, readAt: now) : UsageLimits(fiveHours: window, readAt: now), for: .claude)
+
+        let clicks = Clicks(on: model)
+        defer { clicks.window.orderOut(nil) }
+        if edge == .top { try await clicks.openCard("claude:a", meters: .bars) }
+        model.toggleMeter(meters.first)
+        try await clicks.settle()
+        let black = try #require(model.metersRect), room = MeterDetails.height(lines: 3)
+        #expect(black.height == MeterBars.height + room + (edge == .top ? MeterBars.overhang : MeterBars.margin) + MeterBars.margin, "three lines")
+        // On its row, which is below everything the first one says.
+        let top = black.minY + (edge == .top ? MeterBars.overhang : MeterBars.margin), row = top + 20 * CGFloat(meters.second.rawValue) + room
+        let spot = CGPoint(x: black.midX, y: row + 12)
+
+        try await clicks.send(to: spot)
+        #expect(model.openMeter == meters.second)
+        try await clicks.send(to: spot)
+        #expect(model.openMeter == nil, "the same one again")
+        #expect(model.expandedID == (edge == .top ? "claude:a" : nil), "and nothing else")
+
+        // The pointer goes away, and comes back to what is there now.
+        model.toggleMeter(meters.first)
+        try await clicks.settle()
+        try await clicks.send(to: spot)
+        #expect(model.openMeter == meters.second)
+        model.setPointer(CGPoint(x: spot.x, y: spot.y - 5))
+        model.setPointer(spot)
+        #expect(!model.isOnClickedMeter(spot))
+        #expect(model.takesClicks(at: spot) == model.metersRect!.contains(spot), "only the black")
+        if meters.second == .week {
+            try await clicks.send(to: spot)
+            #expect(model.openMeter == .context, "which is there by then")
+        }
+    }
+}
+
 /// An island in a real window, out of sight, that takes real clicks.
 @MainActor
 private struct Clicks {
     let model: IslandModel
     let window = NotchPanel()
     private let view: IslandView
+    private let height: CGFloat
 
     init(on model: IslandModel) {
         self.model = model
         view = IslandView(model: model)
-        window.setFrame(CGRect(x: -4000, y: 200, width: model.geometry.panelFrame.width, height: 500), display: false)
+        height = model.geometry.isVertical ? model.geometry.panelFrame.height : 500
+        window.setFrame(CGRect(x: -4000, y: 200, width: model.geometry.panelFrame.width, height: height), display: false)
         window.contentView = view
         view.link?.invalidate()
         window.orderFrontRegardless()
@@ -381,16 +451,17 @@ private struct Clicks {
 
     /// Clicks, and waits for everything to stop moving.
     func send(to point: CGPoint) async throws {
+        model.setPointer(point)
         #expect(model.takesClicks(at: point))
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: point.x, y: 500 - point.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: point.x, y: height - point.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
         }
         try await Task.sleep(for: .milliseconds(100))
         try await settle()
     }
 
-    private func settle() async throws {
+    func settle() async throws {
         view.draw(at: Date().addingTimeInterval(5), scale: 2)
         try await Task.sleep(for: .milliseconds(100))
     }

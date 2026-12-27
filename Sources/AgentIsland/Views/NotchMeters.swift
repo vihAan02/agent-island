@@ -22,7 +22,7 @@ struct NotchMeters: View {
             switch style {
             case .rings: MeterRings(readings: readings, open: model.openMeter, width: width, unfolded: unfolded, rooms: rooms) { model.toggleMeter($0) }
             case .bars:
-                MeterBars(readings: readings, open: model.openMeter, unfolded: unfolded, rooms: rooms, corner: model.geometry.openCorner) { model.toggleMeter($0) }
+                MeterBars(readings: readings, open: model.openMeter, clicked: model.openedAt == nil ? nil : model.openMeter, unfolded: unfolded, rooms: rooms, corner: model.geometry.openCorner) { model.toggleMeter($0) }
                     .padding(.top, MeterBars.overhang)
             }
         }

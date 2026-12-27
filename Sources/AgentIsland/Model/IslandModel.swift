@@ -58,6 +58,8 @@ final class IslandModel {
     @ObservationIgnored var hoveredID: String?
     /// True while the pointer is at the notch, which pulls tucked circles back out.
     @ObservationIgnored var isPeeking = false
+    /// Where the pointer is, if that is near the island.
+    @ObservationIgnored var pointer: CGPoint?
     @ObservationIgnored var press: Press?
 
     // Used by IslandModel+Flight.
@@ -86,6 +88,8 @@ final class IslandModel {
     @ObservationIgnored var meterStyle = MeterStyle.rings
     /// The meter under the notch that is unfolded, and how far each of them is.
     var openMeter: Meter?
+    /// Where it was clicked, until the pointer moves on.
+    var openedAt: CGPoint?
     @ObservationIgnored var meterOpenness = Meter.allCases.map { _ in SpringMotion(at: 0, now: .distantPast) }
     /// How much room each of them needs once it is, which changes with what it has to say.
     @ObservationIgnored var meterRooms = Meter.allCases.map { _ in SpringMotion(at: MeterDetails.height(lines: MeterReading.mostLines), now: .distantPast) }

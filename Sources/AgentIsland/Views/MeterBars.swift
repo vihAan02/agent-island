@@ -5,6 +5,8 @@ import SwiftUI
 struct MeterBars: View {
     let readings: [MeterReading]
     let open: Meter?
+    /// The one a click goes to while the pointer has not moved, whatever is under it now.
+    let clicked: Meter?
     /// How far each bar is unfolded, and how much room it needs then, on springs.
     let unfolded: [Double]
     let rooms: [Double]
@@ -26,7 +28,7 @@ struct MeterBars: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Meter.allCases, id: \.self) { meter in
-                MeterRow(meter: meter, reading: readings[meter.rawValue], isOpen: open == meter, unfolded: unfolded[meter.rawValue],
+                MeterRow(meter: meter, reading: readings[meter.rawValue], isOpen: open == meter, isClicked: clicked.map { $0 == meter }, unfolded: unfolded[meter.rawValue],
                          room: rooms[meter.rawValue], corner: corner - Self.inset) { toggle(meter) }
             }
         }
@@ -39,11 +41,13 @@ private struct MeterRow: View {
     let meter: Meter
     let reading: MeterReading
     let isOpen: Bool
+    let isClicked: Bool?
     let unfolded: Double
     let room: CGFloat
     let corner: CGFloat
     let toggle: () -> Void
-    @State private var isHovered = false
+    @State private var isUnderPointer = false
+    private var isHovered: Bool { isClicked ?? isUnderPointer }
 
     var body: some View {
         Button(action: toggle) {
@@ -82,7 +86,7 @@ private struct MeterRow: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, MeterBars.inset)
-        .onHover { isHovered = $0 }
+        .onHover { isUnderPointer = $0 }
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: reading.share)
         .animation(.easeOut(duration: 0.15), value: isHovered)
         .help(isOpen ? "Show less" : "Show more")

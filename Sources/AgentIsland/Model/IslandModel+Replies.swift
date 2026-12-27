@@ -197,7 +197,8 @@ extension IslandModel {
             let id = SessionReducer.codexID(event.threadID)
             switch event.kind {
             case .message(let item): append(item, to: id)
-            case .usage(_, let limits): note(limits, for: .codex)
+            // They show once the rest has been read. Halfway through, a session can look long over.
+            case .usage(_, let limits): keep(limits, for: .codex)
             case .toolCall(let detail): append(ActivityItem(kind: .tool, text: detail, at: event.at), to: id)
             default: break
             }
