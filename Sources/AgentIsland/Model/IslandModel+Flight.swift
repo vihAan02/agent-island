@@ -14,7 +14,7 @@ extension IslandModel {
         var rect = geometry.islandRect.offsetBy(dx: geometry.origin.x, dy: geometry.origin.y)
         if !geometry.isVertical, cardID != nil {
             let unfolded = meterOpenness.map { max(0, $0.value(at: now)) }
-            rect.size.height += IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: unfolded).height * max(0, cardOpenness.value(at: now))
+            rect.size.height += IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: unfolded, rooms: meterRooms.map { $0.value(at: now) }).height * max(0, cardOpenness.value(at: now))
         }
         return rect
     }

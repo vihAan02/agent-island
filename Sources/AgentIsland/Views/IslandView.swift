@@ -17,7 +17,7 @@ struct IslandContent: View, @MainActor Equatable {
                 SideMeters(model: model, meters: meters)
                     .offset(x: meters.visible.minX, y: meters.visible.minY)
             } else if let meters, meters.clarity > 0, let session = model.sessionOnCard(meters.id) {
-                NotchMeters(model: model, session: session, style: meters.style, width: meters.full.width, unfolded: meters.unfolded)
+                NotchMeters(model: model, session: session, style: meters.style, width: meters.full.width, unfolded: meters.unfolded, rooms: meters.rooms)
                     .frame(width: meters.full.width, height: meters.full.height, alignment: .top)
                     .frame(height: meters.visible.height, alignment: .top)
                     .clipped()
@@ -188,11 +188,16 @@ final class IslandView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         // A press on a circle is ours before any of SwiftUI's own views can have it.
         let point = stage.convert(point, from: superview)
-        return model.circle(at: point) != nil || model.isOnIsland(point) ? self : hosting.hitTest(point)
+        return model.isOnClickedMeter(point) || model.circle(at: point) != nil || model.isOnIsland(point) ? self : hosting.hitTest(point)
     }
+
+    /// The button is down where the open meter was clicked.
+    private var isOnMeter = false
 
     override func mouseDown(with event: NSEvent) {
         let point = stage.convert(event.locationInWindow, from: nil)
+        isOnMeter = model.isOnClickedMeter(point)
+        if isOnMeter { return }
         if let id = model.circle(at: point) {
             model.pressBegan(on: id, at: point)
         } else if model.isOnIsland(point) {
@@ -213,6 +218,11 @@ final class IslandView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if isOnMeter {
+            isOnMeter = false
+            if let meter = model.openMeter, model.isOnClickedMeter(stage.convert(event.locationInWindow, from: nil)) { model.toggleMeter(meter) }
+            return
+        }
         if model.grab != nil { return model.grabEnded(at: Self.desktopPoint(event)) }
         model.pressEnded(at: stage.convert(event.locationInWindow, from: nil))
     }

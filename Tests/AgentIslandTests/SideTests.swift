@@ -85,7 +85,7 @@ struct SideTests {
 
         model.toggleMeter(.fiveHours, now: at(3))
         let open = shape(model, at: 6).island
-        #expect(open.visible.size == SideMeters.openSize && open.visible.maxX == geometry.islandRect.maxX, "away from the edge")
+        #expect(open.visible.size == SideMeters.openSize(room: MeterDetails.height(lines: 1)) && open.visible.maxX == geometry.islandRect.maxX, "away from the edge")
         #expect(open.clarity == 1 && open.ringClarity == 0 && open.unfolded == [1, 0, 0])
         #expect(model.isAnythingOut)
 
@@ -97,6 +97,48 @@ struct SideTests {
         #expect(model.isAnythingOut, "the window stays until it has folded up")
         model.putAwayClosedCard(at: at(12))
         #expect(!model.isAnythingOut && shape(model, at: 12).island.visible == geometry.islandRect)
+    }
+
+    /// Five hours and a week, with three lines to say about each, or two once they have reset.
+    private func limits(readAt time: Double, resetsIn left: TimeInterval = 7200) -> UsageLimits {
+        UsageLimits(fiveHours: .init(used: 0.4, resetsAt: at(time + left), length: UsageLimits.fiveHours),
+                    week: .init(used: 0.7, resetsAt: at(time + 90_000), length: UsageLimits.week), readAt: at(time))
+    }
+
+    @Test("The open island is as tall as what it says, and the circles sit right beside it", arguments: [IslandEdge.left, .right])
+    func fitsItsWords(edge: IslandEdge) {
+        let model = island(edge)
+        func height(_ lines: Int) -> CGFloat { SideMeters.openSize(room: MeterDetails.height(lines: lines)).height }
+        func gaps(_ time: Double) -> [CGFloat] {
+            let shape = shape(model, at: time), island = shape.island.visible
+            return shape.liquid.circles.map { $0.midY < island.midY ? island.minY - $0.maxY : $0.minY - island.maxY }.filter { $0 < 20 }
+        }
+        func isBeside(_ time: Double) -> Bool { !gaps(time).isEmpty && gaps(time).allSatisfy { abs($0 - 8) < 0.01 } }
+
+        // Figures from before a reset: "Has reset since", and when that was looked up.
+        model.note(limits(readAt: -50_000), for: .claude, now: at(2))
+        model.toggleMeter(.fiveHours, now: at(3))
+        #expect(shape(model, at: 6).island.visible.height == height(2) && isBeside(6))
+        #expect(model.metersRect == shape(model, at: 6).island.visible, "which is where it takes clicks")
+
+        // The new ones come in while it is open.
+        model.note(limits(readAt: 6), for: .claude, now: at(6))
+        #expect(shape(model, at: 6).island.visible.height == height(2), "without a jump")
+        #expect((height(2) + 1..<height(3)).contains(shape(model, at: 6.15).island.visible.height))
+        #expect(shape(model, at: 9).island.visible.height == height(3) && isBeside(9))
+        #expect(model.metersRect == shape(model, at: 9).island.visible)
+
+        // Nothing is known of its context yet, which takes one line. On the way there it only shrinks.
+        model.toggleMeter(.context, now: at(9))
+        let turning = stride(from: 9, through: 12, by: 0.02).map { shape(model, at: $0).island.visible.height }
+        #expect(turning.allSatisfy { $0 > height(1) - 3 && $0 < height(3) + 3 })
+        #expect(turning.last == height(1) && isBeside(12))
+
+        // Its first answer says more.
+        let id = model.islandSession.nativeID
+        model.handle([.claudeTranscript(sessionID: id, signal: .context(ContextUse(tokens: 187_000, model: "claude-opus-5-6", size: 1_000_000)), at: at(12))], now: at(12))
+        #expect(shape(model, at: 15).island.visible.height == height(3) && isBeside(15), "at once, and not with the next news")
+        #expect(SideMeters.largestSize.height == height(3))
     }
 
     @Test("The circles make room for the open island, and come back")

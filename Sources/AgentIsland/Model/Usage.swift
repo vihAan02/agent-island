@@ -116,6 +116,13 @@ struct MeterReading: Equatable {
     var share: Double?
     var lines: [Line]
 
+    /// The most any of them says.
+    static let mostLines = 3
+
+    static func all(session: AgentSession, limits: UsageLimits?, now: Date) -> [MeterReading] {
+        Meter.allCases.map { MeterReading($0, session: session, limits: limits, now: now) }
+    }
+
     var percent: String { share.map { "\(Int(($0 * 100).rounded()))%" } ?? "\u{2013}" }
 
     init(_ meter: Meter, session: AgentSession, limits: UsageLimits?, now: Date) {

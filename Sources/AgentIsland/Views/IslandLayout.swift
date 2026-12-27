@@ -80,16 +80,17 @@ enum IslandLayout {
         return CGRect(origin: CGPoint(x: left + (right - left) * side, y: notch.maxY + NotchGeometry.cardGap), size: size)
     }
 
-    /// The island at a side of the screen, once it is open. It grows away from the edge.
-    static func openIsland(_ geometry: NotchGeometry) -> CGRect {
-        let island = geometry.islandRect, size = SideMeters.openSize
+    /// The island at a side of the screen, once it is open, with so much room for what its open
+    /// meter says. It grows away from the edge.
+    static func openIsland(_ geometry: NotchGeometry, room: CGFloat) -> CGRect {
+        let island = geometry.islandRect, size = SideMeters.openSize(room: room)
         return CGRect(x: geometry.edge == .left ? island.minX : island.maxX - size.width, y: island.midY - size.height / 2, width: size.width, height: size.height)
     }
 
     /// The meters hang from the notch, exactly as wide as it is.
-    static func metersRect(_ style: MeterStyle, geometry: NotchGeometry, unfolded: [Double]) -> CGRect {
+    static func metersRect(_ style: MeterStyle, geometry: NotchGeometry, unfolded: [Double], rooms: [Double]) -> CGRect {
         let notch = geometry.islandRect
-        return CGRect(x: notch.minX, y: notch.maxY, width: notch.width, height: NotchMeters.height(style, unfolded: unfolded))
+        return CGRect(x: notch.minX, y: notch.maxY, width: notch.width, height: NotchMeters.height(style, unfolded: unfolded, rooms: rooms))
     }
 }
 
@@ -166,8 +167,9 @@ struct MetersFrame: Equatable {
     /// The circle whose agent they are about.
     var id: String
     var style: MeterStyle
-    /// How far each one is unfolded.
+    /// How far each one is unfolded, and how much room it needs for what it then says.
     var unfolded: [Double]
+    var rooms: [Double]
     /// Where they go, and how much of that there is so far.
     var full: CGRect
     var visible: CGRect
@@ -180,6 +182,7 @@ struct MetersFrame: Equatable {
     @MainActor
     init?(of model: IslandModel, card: CardFrame?, at now: Date) {
         unfolded = model.meterOpenness.map { max(0, $0.value(at: now)) }
+        rooms = model.meterRooms.map { $0.value(at: now) }
         isIsland = model.geometry.isVertical || model.flight != nil
         if let flight = FlightFrame(of: model, at: now) {
             // The rings are there as soon as it stands on end, and not for being tall alone.
@@ -190,7 +193,9 @@ struct MetersFrame: Equatable {
         if model.geometry.isVertical {
             let openness = model.islandOpenness.value(at: now), island = model.geometry.islandRect
             (id, style) = (model.islandSession.id, .bars)
-            let open = IslandLayout.openIsland(model.geometry)
+            // Between two meters it is as large as both together make it, so it never dips.
+            let share = unfolded.reduce(0, +)
+            let open = IslandLayout.openIsland(model.geometry, room: share < 0.01 ? rooms[0] : zip(unfolded, rooms).map(*).reduce(0, +) / share)
             func blend(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * openness }
             full = open
             visible = CGRect(x: blend(island.minX, open.minX), y: blend(island.minY, open.minY),
@@ -202,7 +207,7 @@ struct MetersFrame: Equatable {
         guard let card else { return nil }
         id = card.id
         style = model.meterStyle
-        full = IslandLayout.metersRect(style, geometry: model.geometry, unfolded: unfolded)
+        full = IslandLayout.metersRect(style, geometry: model.geometry, unfolded: unfolded, rooms: rooms)
         visible = full
         visible.size.height *= max(0, card.openness)
         // They are out of sight while the card passes over them, and back with the figures of

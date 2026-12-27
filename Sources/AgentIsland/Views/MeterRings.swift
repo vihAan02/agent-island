@@ -6,8 +6,9 @@ struct MeterRings: View {
     let readings: [MeterReading]
     let open: Meter?
     let width: CGFloat
-    /// How far each ring is unrolled, on springs.
+    /// How far each ring is unrolled, and how much room it needs then, on springs.
     let unfolded: [Double]
+    let rooms: [Double]
     let toggle: (Meter) -> Void
 
     private nonisolated static let ring: CGFloat = 24
@@ -15,8 +16,9 @@ struct MeterRings: View {
     /// Around the row, and between its parts once one of them is a bar.
     private nonisolated static let margin: CGFloat = 8
 
-    /// How far down the row goes, with nothing unrolled.
+    /// How far down the row goes, with nothing unrolled, and what is left below it.
     nonisolated static let height = top + ring
+    nonisolated static let bottom: CGFloat = 9
 
     /// Where each ring is, or the bar it has become, in a notch this wide.
     nonisolated static func places(width: CGFloat, unfolded: [Double]) -> [CGRect] {
@@ -38,7 +40,7 @@ struct MeterRings: View {
                 if unfolded > 0.01 {
                     MeterDetails(lines: reading.lines)
                         .padding(.top, 6)
-                        .frame(width: width - 2 * Self.margin, height: MeterDetails.height, alignment: .top)
+                        .frame(width: width - 2 * Self.margin, height: rooms[meter.rawValue], alignment: .top)
                         .contentShape(Rectangle())
                         .onTapGesture { toggle(meter) }
                         .allowsHitTesting(open == meter)

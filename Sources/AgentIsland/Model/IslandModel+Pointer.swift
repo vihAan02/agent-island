@@ -36,12 +36,20 @@ extension IslandModel {
     /// What hangs from the notch while a card is open, the same way. At a side of the screen,
     /// the island itself.
     var metersRect: CGRect? {
-        if geometry.isVertical { return openMeter == nil ? geometry.islandRect : IslandLayout.openIsland(geometry) }
-        return expandedID == nil ? nil : IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: Meter.allCases.map { $0 == openMeter ? 1 : 0 })
+        let rooms = meterRooms.map(\.to)
+        if geometry.isVertical { return openMeter.map { IslandLayout.openIsland(geometry, room: rooms[$0.rawValue]) } ?? geometry.islandRect }
+        return expandedID == nil ? nil : IslandLayout.metersRect(meterStyle, geometry: geometry, unfolded: Meter.allCases.map { $0 == openMeter ? 1 : 0 }, rooms: rooms)
+    }
+
+    /// Whether a point is where the open meter was clicked. A box with less to say is smaller,
+    /// and can leave the pointer outside it or on the next one. A second click still folds up
+    /// the meter that the first one opened.
+    func isOnClickedMeter(_ point: CGPoint) -> Bool {
+        openMeter != nil && openedAt.map { hypot(point.x - $0.x, point.y - $0.y) < 4 } == true
     }
 
     private func isOnCard(_ point: CGPoint) -> Bool {
-        cardRect?.contains(point) == true || metersRect?.contains(point) == true
+        cardRect?.contains(point) == true || metersRect?.contains(point) == true || isOnClickedMeter(point)
     }
 
     /// Whether the island should take a click at a point, rather than the menu bar or
@@ -57,6 +65,8 @@ extension IslandModel {
     /// Pointing anywhere at the island peeks: every tucked circle slides back out for as
     /// long as the pointer is there.
     func setPointer(_ point: CGPoint?) {
+        pointer = point
+        if openedAt != nil, point.map(isOnClickedMeter) != true { openedAt = nil }
         // A drag owns the pointer until it lets go.
         guard press?.center == nil, flight == nil else { return }
         let hovered = point.flatMap(circle(at:))

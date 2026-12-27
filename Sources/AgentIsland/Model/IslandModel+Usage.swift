@@ -9,7 +9,10 @@ extension IslandModel {
 
     /// Unfolds a meter to say more, or folds it up again. One is open at a time.
     func toggleMeter(_ meter: Meter, now: Date = Date()) {
+        // Something else than the pointer can do this too.
+        openedAt = pointer.flatMap { metersRect?.contains($0) == true ? $0 : nil }
         if geometry.isVertical { return toggleIsland(meter, now: now) }
+        makeMeterRoom(among: sessions, now: now)
         openMeter = openMeter == meter ? nil : meter
         unfoldMeters(now: now)
         onChange()
@@ -22,6 +25,21 @@ extension IslandModel {
         }
     }
 
+    /// Gives every meter the room it needs for what it has to say. One that is in view grows or
+    /// shrinks to it.
+    func makeMeterRoom(among sessions: [AgentSession], now: Date) {
+        let session = geometry.isVertical ? islandSession(among: sessions) : cardID.flatMap { id in sessions.first { $0.id == id } ?? sessionOnCard(id) }
+        guard let session else { return }
+        for (index, reading) in MeterReading.all(session: session, limits: limits[session.kind], now: now).enumerated() {
+            let room = MeterDetails.height(lines: reading.lines.count)
+            if isAnythingOut, meterOpenness[index].value(at: now) > 0.01 {
+                meterRooms[index].retarget(to: room, at: now)
+            } else {
+                meterRooms[index] = SpringMotion(at: room, now: now)
+            }
+        }
+    }
+
     // MARK: - At a side of the screen
 
     /// Opens the island on one of its meters, turns it to another, or folds it up again. It
@@ -29,6 +47,7 @@ extension IslandModel {
     private func toggleIsland(_ meter: Meter, now: Date) {
         if openMeter == meter { return expand(nil, now: now) }
         if expandedID != nil { expand(nil, now: now) }
+        makeMeterRoom(among: sessions, now: now)
         openMeter = meter
         if isIslandOut {
             unfoldMeters(now: now)
@@ -50,13 +69,16 @@ extension IslandModel {
 
     /// How far the circles move aside for the open island.
     var islandRoom: CGFloat {
-        geometry.isVertical && openMeter != nil ? (SideMeters.openSize.height - geometry.islandRect.height) / 2 : 0
+        guard geometry.isVertical, let openMeter else { return 0 }
+        return (SideMeters.openSize(room: meterRooms[openMeter.rawValue].to).height - geometry.islandRect.height) / 2
     }
 
     /// Whose figures the island shows: the agent whose card was opened last, or else the one
     /// that something happened to last.
-    var islandSession: AgentSession {
-        sessions.first { $0.id == lastOpened } ?? sessions.max { $0.statusChangedAt < $1.statusChangedAt }
+    var islandSession: AgentSession { islandSession(among: sessions) }
+
+    private func islandSession(among sessions: [AgentSession]) -> AgentSession {
+        sessions.first { $0.id == lastOpened } ?? sessions.max { ($0.statusChangedAt, $0.id) < ($1.statusChangedAt, $1.id) }
             ?? AgentSession(id: "", kind: limits[.claude] == nil && limits[.codex] != nil ? .codex : .claude)
     }
 
@@ -71,12 +93,20 @@ extension IslandModel {
         return isWorking || limits[.claude] == nil && limitsTries < 3 ? (islandSession, Self.ringsInterval) : nil
     }
 
-    /// Keeps the newest figures for each agent's plan.
-    func note(_ new: UsageLimits?, for kind: AgentKind) {
-        guard let new, new.readAt > limits[kind]?.readAt ?? .distantPast else { return }
+    /// Keeps the newest figures for each agent's plan. False if these are not.
+    @discardableResult
+    func keep(_ new: UsageLimits?, for kind: AgentKind) -> Bool {
+        guard let new, new.readAt > limits[kind]?.readAt ?? .distantPast else { return false }
         limits[kind] = new
         if kind == .claude { limitsTries = 0 }
-        onChange()
+        return true
+    }
+
+    /// Keeps them and shows them.
+    func note(_ new: UsageLimits?, for kind: AgentKind, now: Date = Date()) {
+        guard keep(new, for: kind) else { return }
+        // An open meter may have more to say now, or less, and the circles make room for that.
+        if openMeter != nil { rebuild(now: now) } else { onChange() }
     }
 
     /// Looks up the Claude plan's limits while they show. Codex writes its own
